@@ -36,6 +36,7 @@ def create_app(services: Services) -> FastAPI:
             tasks = [
                 asyncio.create_task(services.engine.run(stop)),
                 asyncio.create_task(services.outbox.run(stop)),
+                asyncio.create_task(services.orders.run(stop)),
             ]
         yield
         stop.set()

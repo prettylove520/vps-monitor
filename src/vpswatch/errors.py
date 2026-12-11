@@ -37,3 +37,11 @@ class RateLimited(FetchError):
 
 class Blocked(FetchError):
     """401/403 or a challenge page. Retried slowly; challenges are never bypassed."""
+
+
+class AccountError(VpsWatchError):
+    """The merchant account could not be used: wrong password, two-factor login, a captcha on the login page."""
+
+
+class PaymentRefused(VpsWatchError):
+    """A provider tried to reach a payment endpoint. Raised by the order guard; this is a bug, never a fallback."""

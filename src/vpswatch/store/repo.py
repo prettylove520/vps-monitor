@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..domain import Change, Event, Product, Site, Watch
+from ..providers.base import Account
 from ..security import SecretBox
 from .db import Database
 
@@ -223,26 +224,89 @@ class Repository:
             c.executemany("INSERT INTO watch_state VALUES (?,?,?)", [(watch_id, k, int(v)) for k, v in state.items()])
 
     # orders ---------------------------------------------------------------------------------------------
-    def begin_order(self, watch: Watch, product_key: str, now: float) -> int | None:
-        """Reserve an order slot; None when the limit is reached or the same product is already in flight."""
+    def begin_order(self, watch: Watch, product_key: str, now: float, dry_run: bool = False) -> int | None:
+        """Reserve an order slot; None when the limit is reached or the same product is already in flight.
+
+        Dry runs never count against the limit, but still wait for a real order of the watch in flight."""
         with self.db.tx() as c:
-            done = c.execute(
-                "SELECT count(*) FROM orders WHERE watch_id=? AND status IN ('locked','pending')", (watch.id,)
+            busy = c.execute(
+                "SELECT count(*) FROM orders WHERE watch_id=? AND product_key=? AND status='pending'",
+                (watch.id, product_key),
             ).fetchone()[0]
-            if done >= watch.max_orders:
+            done = c.execute(
+                "SELECT count(*) FROM orders WHERE watch_id=? AND dry_run=0 AND status IN ('locked','pending')",
+                (watch.id,),
+            ).fetchone()[0]
+            if busy or (not dry_run and done >= watch.max_orders):
                 return None
             cur = c.execute(
-                "INSERT INTO orders(watch_id,site_id,product_key,status,created) VALUES (?,?,?,'pending',?)",
-                (watch.id, watch.site_id, product_key, now),
+                "INSERT INTO orders(watch_id,site_id,product_key,status,created,dry_run) VALUES (?,?,?,'pending',?,?)",
+                (watch.id, watch.site_id, product_key, now, int(dry_run)),
             )
             return int(cur.lastrowid or 0)
 
-    def finish_order(self, id: int, status: str, message: str, invoice_url: str, now: float) -> None:
+    def finish_order(self, id: int, status: str, message: str, invoice_url: str, now: float, total: str = "") -> None:
         with self.db.tx() as c:
             c.execute(
-                "UPDATE orders SET status=?,message=?,invoice_url=?,finished=? WHERE id=?",
-                (status, message[:500], invoice_url, now, id),
+                "UPDATE orders SET status=?,message=?,invoice_url=?,finished=?,total=? WHERE id=?",
+                (status, message[:500], invoice_url, now, total, id),
             )
+
+    def fail_stale_orders(self) -> int:
+        """At start-up: an order still pending was cut off by a restart and must not block the watch forever."""
+        with self.db.tx() as c:
+            return c.execute(
+                "UPDATE orders SET status='failed',message='程序重启，锁单中断，请到商家确认' WHERE status='pending'"
+            ).rowcount
+
+    # merchant accounts ----------------------------------------------------------------------------------
+    def get_account(self, site_id: int) -> Account | None:
+        row = self.db.one("SELECT data FROM accounts WHERE site_id=?", (site_id,))
+        return Account.from_dict(json.loads(self.box.decrypt(row["data"]))) if row else None
+
+    def account_info(self, site_id: int) -> dict[str, Any] | None:
+        row = self.db.one("SELECT * FROM accounts WHERE site_id=?", (site_id,))
+        if not row:
+            return None
+        account = Account.from_dict(json.loads(self.box.decrypt(row["data"])))
+        return {"site_id": site_id, "username": account.username, "has_password": bool(account.password),
+                "has_cookies": bool(account.cookies), "accept_tos": account.accept_tos, "status": row["status"],
+                "last_error": row["last_error"], "checked": row["checked"], "updated": row["updated"]}  # fmt: skip
+
+    def save_account(self, site_id: int, account: Account, now: float) -> None:
+        data = self.box.encrypt(json.dumps(account.to_dict()))
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT INTO accounts(site_id,data,updated) VALUES (?,?,?) ON CONFLICT(site_id) DO UPDATE SET "
+                "data=excluded.data,updated=excluded.updated,status='unchecked',last_error=''",
+                (site_id, data, now),
+            )
+
+    def account_checked(self, site_id: int, ok: bool, error: str, now: float, cookies: list[dict[str, str]]) -> None:
+        """Record a login check; keep the fresh cookies so the next order starts logged in."""
+        with self.db.tx() as c:
+            row = c.execute("SELECT data FROM accounts WHERE site_id=?", (site_id,)).fetchone()
+            if not row:
+                return
+            account = Account.from_dict(json.loads(self.box.decrypt(row["data"])))
+            if ok:
+                account.cookies = cookies
+            c.execute(
+                "UPDATE accounts SET data=?,status=?,last_error=?,checked=? WHERE site_id=?",
+                (self.box.encrypt(json.dumps(account.to_dict())), "ok" if ok else "error", error[:300], now, site_id),
+            )
+
+    def delete_account(self, site_id: int) -> bool:
+        with self.db.tx() as c:
+            return bool(c.execute("DELETE FROM accounts WHERE site_id=?", (site_id,)).rowcount)
+
+    def accounts_due(self, before: float) -> list[int]:
+        rows = self.db.all(
+            "SELECT accounts.site_id FROM accounts JOIN sites ON sites.id=accounts.site_id "
+            "WHERE sites.enabled=1 AND (accounts.checked IS NULL OR accounts.checked<?) ORDER BY accounts.checked",
+            (before,),
+        )
+        return [r["site_id"] for r in rows]
 
     def list_orders(self, limit: int = 100) -> list[dict[str, Any]]:
         return [dict(r) for r in self.db.all("SELECT * FROM orders ORDER BY id DESC LIMIT ?", (limit,))]

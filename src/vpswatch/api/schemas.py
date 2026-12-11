@@ -50,3 +50,16 @@ class ChannelIn(Body):
     config: dict[str, Any] | None = Field(default=None, description="修改时 None 表示保持原配置")
     events: list[str] = Field(default_factory=list, description="空表示接收全部事件")
     enabled: bool = True
+
+
+class AccountIn(Body):
+    username: str = Field(default="", max_length=200)
+    password: str | None = Field(default=None, max_length=300, description="None 保持不变，空字符串清除")
+    cookies: str | None = Field(
+        default=None, max_length=8000, description="浏览器里复制的 Cookie 头（name=value; ...），None 保持不变"
+    )
+    accept_tos: bool = False
+
+
+class OrderTestIn(Body):
+    product_key: str = Field(min_length=1, max_length=100)

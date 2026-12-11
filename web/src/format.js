@@ -9,7 +9,7 @@ export const EVENT_KIND = {
   test: '测试',
 }
 export const OUTBOX = { pending: '待发送', sent: '已送达', failed: '发送失败', expired: '已过期' }
-export const ORDER = { pending: '进行中', locked: '已锁单', failed: '失败' }
+export const ORDER = { pending: '进行中', locked: '已锁单', failed: '失败', tested: '试运行' }
 
 export function ago(t, now) {
   if (!t) return '从未'

@@ -15,10 +15,11 @@ from ..errors import ConfigError
 from ..fetch import check_proxy
 from ..notify import all_kinds, create_channel
 from ..notify.channels import check_events
+from ..providers import Account
 from ..security import hash_token, new_token, verify_password
 from ..services import Services
 from .auth import COOKIE, SESSION_TTL, client_ip, require_user
-from .schemas import ChannelIn, LoginIn, PreviewIn, SiteIn, WatchIn
+from .schemas import AccountIn, ChannelIn, LoginIn, OrderTestIn, PreviewIn, SiteIn, WatchIn
 
 public = APIRouter()
 api = APIRouter(prefix="/api", dependencies=[Depends(require_user)])
@@ -167,6 +168,63 @@ async def site_action(id: int, action: str, request: Request) -> dict[str, Any]:
     return {"ok": True}
 
 
+# merchant accounts (order locking) ------------------------------------------------------------------------
+def parse_cookie_header(raw: str, host: str) -> list[dict[str, str]]:
+    raw = raw.strip()
+    if raw.lower().startswith("cookie:"):
+        raw = raw[7:]
+    cookies = []
+    for part in raw.split(";"):
+        name, sep, value = part.strip().partition("=")
+        if not sep or not name.strip():
+            continue
+        cookies.append({"name": name.strip(), "value": value.strip(), "domain": host, "path": "/"})
+    if raw and not cookies:
+        raise ConfigError("Cookie 格式应为 name=value; name2=value2")
+    return cookies
+
+
+@api.get("/sites/{id}/account")
+def get_account(id: int, request: Request) -> dict[str, Any]:
+    s = svc(request)
+    if s.repo.get_site(id) is None:
+        raise missing("站点")
+    return s.repo.account_info(id) or {"site_id": id, "configured": False}
+
+
+@api.put("/sites/{id}/account")
+def put_account(id: int, body: AccountIn, request: Request) -> dict[str, Any]:
+    s = svc(request)
+    site = s.repo.get_site(id)
+    if site is None:
+        raise missing("站点")
+    provider = providers.create(site.provider, site.options)
+    if not provider.meta.can_order:
+        raise ConfigError(f"{provider.meta.label} 不支持锁单，不需要商家账号")
+    old = s.repo.get_account(id) or Account()
+    password = old.password if body.password is None else body.password
+    cookies = old.cookies if body.cookies is None else parse_cookie_header(body.cookies, provider.options.host())
+    if not cookies and not (body.username and password):
+        raise ConfigError("请填写账号和密码，或粘贴已登录的 Cookie")
+    s.repo.save_account(id, Account(body.username, password, cookies, body.accept_tos), time.time())
+    s.repo.log(id, "info", "商家账号已保存")
+    return s.repo.account_info(id)  # type: ignore[return-value]
+
+
+@api.delete("/sites/{id}/account")
+def delete_account(id: int, request: Request) -> dict[str, bool]:
+    if not svc(request).repo.delete_account(id):
+        raise missing("商家账号")
+    return {"ok": True}
+
+
+@api.post("/sites/{id}/account/check")
+async def check_account(id: int, request: Request) -> dict[str, Any]:
+    s = svc(request)
+    ok, message = await s.orders.check_account(id)
+    return {"ok": ok, "message": message, "account": s.repo.account_info(id)}
+
+
 # watches --------------------------------------------------------------------------------------------------
 def watch_from(body: WatchIn, id: int = 0) -> Watch:
     return Watch(id=id, site_id=body.site_id, name=body.name, product_keys=tuple(body.product_keys),
@@ -207,6 +265,25 @@ def update_watch(id: int, body: WatchIn, request: Request) -> dict[str, Any]:
     if not s.repo.update_watch(watch_from(body, id)):
         raise missing("关注规则")
     return watch_out(s.repo.get_watch(id))  # type: ignore[arg-type]
+
+
+@api.post("/watches/{id}/order-test")
+async def order_test(id: int, body: OrderTestIn, request: Request) -> dict[str, Any]:
+    """Dry run: log in, add to cart, apply the coupon, compare the total, empty the cart. Never submits."""
+    s = svc(request)
+    watch = s.repo.get_watch(id)
+    if watch is None:
+        raise missing("关注规则")
+    site = s.repo.get_site(watch.site_id)
+    if site is None:
+        raise missing("站点")
+    product = (s.repo.snapshot(site.id) or {}).get(body.product_key)
+    if product is None:
+        raise ConfigError("站点快照里没有这个商品，请先检查一次站点")
+    result = await s.orders.place(site, providers.create(site.provider, site.options), watch, product, dry_run=True)
+    if result is None:
+        raise ConfigError("这个商品正在锁单，请稍后再试")
+    return {"ok": result.ok, "message": result.message, "total": str(result.total.amount) if result.total else ""}
 
 
 @api.delete("/watches/{id}")
@@ -290,7 +367,11 @@ def logs(request: Request, site_id: int | None = None, limit: int = 200) -> list
 
 @api.get("/orders")
 def orders(request: Request) -> list[dict[str, Any]]:
-    return svc(request).repo.list_orders()
+    s = svc(request)
+    sites = {site.id: site.name for site in s.repo.list_sites()}
+    watches = {w.id: w.name for w in s.repo.list_watches()}
+    return [{**o, "site_name": sites.get(o["site_id"], ""), "watch_name": watches.get(o["watch_id"], ""),
+             "dry_run": bool(o["dry_run"])} for o in s.repo.list_orders()]  # fmt: skip
 
 
 @api.get("/outbox")

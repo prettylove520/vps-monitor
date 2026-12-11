@@ -16,6 +16,8 @@ const orders = ref([])
 const logs = ref([])
 
 const stock = computed(() => state.events.filter((e) => !siteId.value || e.site_id === siteId.value))
+const productName = (o) =>
+  siteOf(o.site_id)?.products.find((p) => p.key === o.product_key)?.name || o.product_key
 const channelName = (id) => state.channels.find((c) => c.id === id)?.name || '已删除渠道'
 
 async function load() {
@@ -91,10 +93,11 @@ watch([tab, siteId], load)
         <li v-for="o in orders" :key="o.id" class="row">
           <span class="state kind" :class="{ ok: o.status === 'locked', error: o.status === 'failed' }">{{ ORDER[o.status] }}</span>
           <div class="grow">
-            <p class="ellipsis">{{ siteOf(o.site_id)?.name || '已删除站点' }} · {{ o.product_key }}</p>
-            <p class="label ellipsis">{{ o.message }}</p>
+            <p class="ellipsis">{{ o.site_name || '已删除站点' }} · {{ productName(o) }}</p>
+            <p class="label">{{ o.message }}</p>
           </div>
-          <a v-if="o.invoice_url" class="btn" :href="o.invoice_url" target="_blank" rel="noopener noreferrer">去付款</a>
+          <span v-if="o.total" class="mono price">{{ o.total }}</span>
+          <a v-if="o.invoice_url && o.status === 'locked'" class="btn" :href="o.invoice_url" target="_blank" rel="noopener noreferrer">去付款</a>
           <span class="tag">{{ datetime(o.created) }}</span>
         </li>
       </ul>
@@ -164,6 +167,11 @@ watch([tab, siteId], load)
 }
 .small {
   font-size: 12px;
+}
+.price {
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 .grow p:first-child {
   font-weight: 500;

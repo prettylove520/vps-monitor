@@ -133,6 +133,7 @@ async function save() {
           有货时自动锁单（只生成未付款账单）
         </Toggle>
         <p v-if="!canOrder" class="label">该站点的商家类型暂不支持自动锁单。</p>
+        <p v-else-if="form.auto_order" class="label">需要在站点详情页添加商家账号。价格上限会和购物车的应付金额比对，超过就不下单。</p>
         <Toggle v-model="form.enabled">启用这条规则</Toggle>
       </div>
       <p class="label">没有价格的商品不受价格上限限制，提醒里会注明「页面未提供价格」。</p>

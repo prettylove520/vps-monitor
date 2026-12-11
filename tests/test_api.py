@@ -87,3 +87,26 @@ def test_channel_secrets_not_returned(client):
         client.post("/api/channels", json={"kind": "telegram", "name": "x", "config": {"bot_token": "bad"}}).status_code
         == 400
     )
+
+
+def test_merchant_account(client, services):
+    authed(client)
+    options = {"base_url": "https://shop.example.com", "products": [{"pid": 1}]}
+    site = client.post("/api/sites", json={"name": "S", "provider": "whmcs", "options": options}).json()
+    url = f"/api/sites/{site['id']}/account"
+    assert client.get(url).json()["configured"] is False
+    assert client.put(url, json={"username": "me@example.com"}).status_code == 400  # no password, no cookie
+    info = client.put(url, json={"username": "me@example.com", "password": "pw", "accept_tos": True}).json()
+    assert info["has_password"] and "password" not in info and info["accept_tos"]
+    info = client.put(url, json={"username": "me@example.com", "cookies": "Cookie: WHMCSx=1; b=2"}).json()
+    assert info["has_password"] and info["has_cookies"]  # password kept when not sent
+    account = services.repo.get_account(site["id"])
+    assert account.password == "pw" and [c["name"] for c in account.cookies] == ["WHMCSx", "b"]
+    assert account.cookies[0]["domain"] == "shop.example.com"
+    raw = services.repo.db.one("SELECT data FROM accounts")["data"]
+    assert "pw" not in raw and "WHMCSx" not in raw  # stored encrypted
+    assert client.delete(url).status_code == 200
+    other = client.post("/api/sites", json={"name": "F", "provider": "fake", "options": {}})
+    assert other.status_code == 201
+    r = client.put(f"/api/sites/{other.json()['id']}/account", json={"username": "a", "password": "b"})
+    assert r.status_code == 400 and "不支持锁单" in r.json()["error"]

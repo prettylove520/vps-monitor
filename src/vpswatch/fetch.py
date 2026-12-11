@@ -175,8 +175,35 @@ class Fetcher:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    # cookies: merchant sessions are kept between runs (encrypted by the caller) -------------------------
+    def export_cookies(self) -> list[dict[str, str]]:
+        return [{"name": c.name, "value": c.value or "", "domain": c.domain, "path": c.path}
+                for c in self._client.cookies.jar]  # fmt: skip
+
+    def import_cookies(self, cookies: list[dict[str, str]]) -> None:
+        for c in cookies:
+            self._client.cookies.set(c["name"], c["value"], domain=c.get("domain", ""), path=c.get("path", "/"))
+
     async def get(
         self, url: str, *, follow: bool = True, headers: dict[str, str] | None = None, max_redirects: int = 5
+    ) -> Response:
+        return await self.request("GET", url, follow=follow, headers=headers, max_redirects=max_redirects)
+
+    async def post(
+        self, url: str, data: dict[str, str], *, follow: bool = False, headers: dict[str, str] | None = None
+    ) -> Response:
+        """Form POST. Redirects are not followed by default so the caller sees where the shop sends it."""
+        return await self.request("POST", url, data=data, follow=follow, headers=headers)
+
+    async def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        data: dict[str, str] | None = None,
+        follow: bool = True,
+        headers: dict[str, str] | None = None,
+        max_redirects: int = 5,
     ) -> Response:
         origin = check_url(url).hostname
         for _ in range(max_redirects + 1):
@@ -186,7 +213,7 @@ class Fetcher:
             if self._check_public:
                 await ensure_public(parts.hostname)
             try:
-                async with self._client.stream("GET", url, headers=headers) as r:
+                async with self._client.stream(method, url, headers=headers, data=data) as r:
                     if r.status_code in (301, 302, 303, 307, 308):
                         location = urljoin(url, r.headers.get("location", ""))
                         if not r.headers.get("location"):
@@ -194,6 +221,8 @@ class Fetcher:
                         if not follow:
                             return Response(url, r.status_code, r.headers, "", location)
                         url = location
+                        if r.status_code not in (307, 308):
+                            method, data = "GET", None
                         continue
                     body = await _read(r)
                     text = body.decode(r.encoding or "utf-8", "replace")

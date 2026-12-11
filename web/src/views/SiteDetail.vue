@@ -4,6 +4,7 @@ import { api } from '../api'
 import { CHANGE, STATUS, STOCK, ago, datetime, price, siteHost } from '../format'
 import { go, route } from '../router'
 import { ask, loadAll, providerOf, state, toast } from '../store'
+import AccountCard from '../components/AccountCard.vue'
 import Icon from '../components/Icon.vue'
 import SiteEditor from './SiteEditor.vue'
 import WatchEditor from './WatchEditor.vue'
@@ -87,10 +88,13 @@ async function remove() {
           <ul class="rows">
             <li v-for="w in watches" :key="w.id" class="row">
               <a class="grow ellipsis plain" href="#/watches">{{ w.name }}</a>
+              <span v-if="w.auto_order" class="tag">自动锁单</span>
               <span class="tag">{{ w.product_keys.length ? `${w.product_keys.length} 款` : '全部商品' }}</span>
             </li>
           </ul>
         </section>
+
+        <AccountCard v-if="providerOf(site.provider)?.can_order" :site="site" :watches="watches" />
 
         <section class="card" aria-labelledby="e-title">
           <h2 id="e-title" class="card-head">库存变化</h2>
