@@ -17,15 +17,23 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("serve", help="启动网页和后台监控")
     sub.add_parser("set-password", help="设置管理员密码")
     sub.add_parser("version", help="显示版本")
+    sub.add_parser("has-password", help="已设置管理员密码时退出码为 0（安装脚本用）")
     pv = sub.add_parser("preview", help="试运行一个商家适配并打印商品，不保存")
     pv.add_argument("provider", help="商家类型，如 whmcs、jsonapi、html")
     pv.add_argument("options", help="参数 JSON")
     pv.add_argument("--proxy", default="")
+    iv = sub.add_parser("import-v0", help="从 v0.6 的 watch.db 导入任务、通知渠道和管理员密码（只读旧库）")
+    iv.add_argument("db", help="v0.6 的 watch.db，例如 /var/lib/vps-watch/watch.db（encryption.key 需在同一目录）")
+    iv.add_argument("--force", action="store_true", help="v1 里已有站点时仍然导入")
     args = parser.parse_args(argv)
     settings = Settings.from_env()
 
     if args.command == "version":
         print(__version__)
+    elif args.command == "has-password":
+        from .services import open_repository
+
+        return 0 if open_repository(settings).get_setting("admin_password") else 1
     elif args.command == "set-password":
         from .security import hash_password
         from .services import open_repository
@@ -49,6 +57,19 @@ def main(argv: list[str] | None = None) -> int:
         for p in products:
             price = "；".join(str(x) for x in p.prices) or "-"
             print(f"{p.stock.value:13} {p.key:20} {p.name}  {price}  {p.note}")
+    elif args.command == "import-v0":
+        from pathlib import Path
+
+        from .errors import VpsWatchError
+        from .importer import import_v0
+        from .services import open_repository
+
+        try:
+            report = import_v0(Path(args.db), open_repository(settings), force=args.force)
+        except VpsWatchError as error:
+            print(f"导入失败：{error}", file=sys.stderr)
+            return 1
+        print("\n".join(report.lines()))
     elif args.command == "serve":
         import uvicorn
 

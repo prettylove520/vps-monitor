@@ -16,7 +16,7 @@ from ..fetch import check_proxy
 from ..notify import all_kinds, create_channel
 from ..notify.channels import check_events
 from ..providers import Account
-from ..security import hash_token, new_token, verify_password
+from ..security import hash_password, hash_token, needs_rehash, new_token, verify_password
 from ..services import Services
 from .auth import COOKIE, SESSION_TTL, client_ip, require_user
 from .schemas import AccountIn, ChannelIn, LoginIn, OrderTestIn, PreviewIn, SiteIn, WatchIn
@@ -58,6 +58,8 @@ def login(body: LoginIn, request: Request, response: Response) -> dict[str, str]
     if not stored or not verify_password(body.password, stored):
         raise HTTPException(401, "密码不正确，或尚未用 vpswatch set-password 设置管理员密码")
     s.repo.login_reset(ip)
+    if needs_rehash(stored):
+        s.repo.set_setting("admin_password", hash_password(body.password))
     token, csrf = new_token(), new_token()
     s.repo.create_session(hash_token(token), csrf, now + SESSION_TTL)
     response.set_cookie(COOKIE, token, max_age=SESSION_TTL, httponly=True, samesite="strict",

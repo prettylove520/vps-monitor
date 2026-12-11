@@ -22,11 +22,37 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored: str) -> bool:
+    if stored.startswith(("scrypt:", "pbkdf2:")):
+        return _verify_werkzeug(password, stored)
     try:
         scheme, n, r, p, salt, digest = stored.split("$")
         if scheme != "scrypt":
             return False
         actual = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p))
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(actual.hex(), digest)
+
+
+def needs_rehash(stored: str) -> bool:
+    """Hashes imported from v0.6 (werkzeug format) are replaced after the next successful login."""
+    return not stored.startswith("scrypt$")
+
+
+def _verify_werkzeug(password: str, stored: str) -> bool:
+    """werkzeug.security formats, as stored by v0.6: "scrypt:n:r:p$salt$hex" and "pbkdf2:sha256:iter$salt$hex"."""
+    try:
+        method, salt, digest = stored.split("$", 2)
+        parts = method.split(":")
+        if parts[0] == "scrypt":
+            n, r, p = (int(x) for x in parts[1:4])
+            actual = hashlib.scrypt(password.encode(), salt=salt.encode(), n=n, r=r, p=p, maxmem=132 * n * r * p)
+        elif parts[0] == "pbkdf2":
+            name = parts[1] if len(parts) > 1 else "sha256"
+            rounds = int(parts[2]) if len(parts) > 2 else 600000
+            actual = hashlib.pbkdf2_hmac(name, password.encode(), salt.encode(), rounds)
+        else:
+            return False
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(actual.hex(), digest)
