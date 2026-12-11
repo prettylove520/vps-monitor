@@ -96,7 +96,8 @@ def test_merchant_account(client, services):
     url = f"/api/sites/{site['id']}/account"
     assert client.get(url).json()["configured"] is False
     assert client.put(url, json={"username": "me@example.com"}).status_code == 400  # no password, no cookie
-    info = client.put(url, json={"username": "me@example.com", "password": "merchant-secret-1234", "accept_tos": True}).json()
+    body = {"username": "me@example.com", "password": "merchant-secret-1234", "accept_tos": True}
+    info = client.put(url, json=body).json()
     assert info["has_password"] and "password" not in info and info["accept_tos"]
     info = client.put(url, json={"username": "me@example.com", "cookies": "Cookie: WHMCSx=1; b=2"}).json()
     assert info["has_password"] and info["has_cookies"]  # password kept when not sent
