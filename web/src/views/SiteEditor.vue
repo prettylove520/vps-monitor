@@ -1,0 +1,241 @@
+<script setup>
+// Add or edit a site. Saving requires a successful preview of exactly the settings being saved.
+import { computed, reactive, ref } from 'vue'
+import { api } from '../api'
+import { clean, initial } from '../schema'
+import { STOCK, price } from '../format'
+import { loadAll, providerOf, state, toast } from '../store'
+import Modal from '../components/Modal.vue'
+import SchemaForm from '../components/SchemaForm.vue'
+import Toggle from '../components/Toggle.vue'
+
+const props = defineProps({ site: { type: Object, default: null } })
+const emit = defineEmits(['close', 'saved'])
+
+const editing = !!props.site
+const kind = ref(props.site?.provider || '')
+const form = reactive({
+  name: props.site?.name || '',
+  interval: props.site?.interval || '',
+  proxy: '',
+  clearProxy: false,
+  enabled: props.site?.enabled ?? true,
+  options: props.site ? structuredClone(props.site.options) : {},
+})
+const preview = ref(null) // { signature, products }
+const picked = ref(new Set())
+const error = ref('')
+const busy = ref('')
+
+const provider = computed(() => providerOf(kind.value))
+const choices = computed(() => state.providers.filter((p) => p.kind !== 'fake'))
+function choose(p) {
+  kind.value = p.kind
+  form.options = initial(p.schema)
+  preview.value = null
+}
+
+const keepProxy = computed(() => editing && props.site.has_proxy && !form.proxy && !form.clearProxy)
+const request = computed(() => ({
+  provider: kind.value,
+  options: clean(form.options),
+  proxy: form.proxy.trim(),
+  ...(keepProxy.value ? { site_id: props.site.id } : {}),
+}))
+const signature = computed(() => JSON.stringify(request.value))
+const previewed = computed(() => preview.value?.signature === signature.value)
+
+async function runPreview() {
+  busy.value = 'preview'
+  error.value = ''
+  try {
+    const r = await api('/preview', { method: 'POST', body: request.value })
+    preview.value = { signature: signature.value, products: r.products }
+    if (!editing) picked.value = new Set(r.products.filter((p) => p.stock !== 'unknown').map((p) => p.key))
+  } catch (e) {
+    preview.value = null
+    error.value = e.message
+  } finally {
+    busy.value = ''
+  }
+}
+
+function toggle(key) {
+  const next = new Set(picked.value)
+  next.has(key) ? next.delete(key) : next.add(key)
+  picked.value = next
+}
+
+async function save() {
+  busy.value = 'save'
+  error.value = ''
+  const body = {
+    name: form.name.trim(),
+    provider: kind.value,
+    options: request.value.options,
+    interval: form.interval === '' ? null : Number(form.interval),
+    enabled: form.enabled,
+    proxy: editing ? (form.clearProxy ? '' : form.proxy.trim() || null) : form.proxy.trim(),
+  }
+  try {
+    const site = editing
+      ? await api(`/sites/${props.site.id}`, { method: 'PUT', body })
+      : await api('/sites', { method: 'POST', body })
+    if (!editing && picked.value.size) {
+      await api('/watches', {
+        method: 'POST',
+        body: { site_id: site.id, name: `${body.name} 补货`, product_keys: [...picked.value] },
+      })
+    }
+    await loadAll()
+    toast(editing ? '站点已更新，关注状态已重置' : `站点已添加${picked.value.size ? `，并关注了 ${picked.value.size} 款商品` : ''}`)
+    emit('saved', site)
+    emit('close')
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = ''
+  }
+}
+</script>
+
+<template>
+  <Modal :title="editing ? `编辑：${site.name}` : '添加站点'" wide @close="emit('close')">
+    <div v-if="!kind" class="choices">
+      <p class="muted">商家用的是哪种系统？</p>
+      <button v-for="p in choices" :key="p.kind" type="button" class="choice" @click="choose(p)">
+        <b>{{ p.label }}</b>
+        <span class="muted">{{ p.description }}</span>
+      </button>
+    </div>
+
+    <form v-else id="site-form" class="stack" @submit.prevent="previewed ? save() : runPreview()">
+      <div class="form-grid">
+        <label class="field">
+          <span>名称<b class="req"> *</b></span>
+          <input v-model="form.name" class="input" required maxlength="60" placeholder="如：VMISS 洛杉矶" />
+        </label>
+        <label class="field">
+          <span>检查间隔（秒）</span>
+          <input
+            v-model="form.interval"
+            class="input num"
+            type="number"
+            :min="provider?.min_interval"
+            max="86400"
+            :placeholder="`默认 ${provider?.default_interval}，最少 ${provider?.min_interval}`"
+          />
+        </label>
+      </div>
+
+      <div class="well section">
+        <div class="section-head">
+          <h3>{{ provider?.label }}</h3>
+          <button v-if="!editing" type="button" class="btn ghost small" @click="kind = ''">换一种</button>
+        </div>
+        <SchemaForm v-if="provider" :schema="provider.schema" :model="form.options" />
+      </div>
+
+      <div class="form-grid">
+        <label class="field wide">
+          <span>出口代理（可选）</span>
+          <input
+            v-model="form.proxy"
+            class="input"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="editing && site.has_proxy ? '已设置代理，留空保持不变' : 'socks5://用户:密码@主机:端口 或 http://主机:端口'"
+          />
+          <small>网站按 IP 拦截机房出口时使用，只对这个站点生效，加密保存。</small>
+        </label>
+        <Toggle v-if="editing && site.has_proxy" v-model="form.clearProxy">清除已保存的代理</Toggle>
+        <Toggle v-model="form.enabled">保存后启用监控</Toggle>
+      </div>
+
+      <p v-if="error" class="error-box" role="alert">{{ error }}</p>
+
+      <section v-if="preview" class="preview" aria-live="polite">
+        <div class="section-head">
+          <h3>读到 {{ preview.products.length }} 款商品</h3>
+          <span v-if="!previewed" class="label">设置已改动，请重新预览</span>
+          <span v-else-if="!editing" class="label">勾选的商品会自动建一条关注规则</span>
+        </div>
+        <ul class="rows">
+          <li v-for="p in preview.products" :key="p.key" class="row">
+            <label v-if="!editing" class="chip" :class="{ on: picked.has(p.key) }">
+              <input type="checkbox" :checked="picked.has(p.key)" @change="toggle(p.key)" />
+              关注
+            </label>
+            <div class="grow">
+              <p class="ellipsis">{{ p.name }}</p>
+              <p class="label ellipsis">{{ p.key }}<template v-if="p.note"> · {{ p.note }}</template></p>
+            </div>
+            <span class="num muted">{{ price(p) }}</span>
+            <span class="pill" :class="{ in: p.stock === 'in_stock' }"><i class="dot" />{{ STOCK[p.stock] }}</span>
+          </li>
+        </ul>
+      </section>
+    </form>
+
+    <template v-if="kind" #footer>
+      <span class="label hint">{{ previewed ? '预览通过，可以保存' : '保存前先预览，确认能读到商品' }}</span>
+      <button class="btn" type="button" :disabled="!!busy" @click="runPreview">
+        <span v-if="busy === 'preview'" class="spin" />{{ busy === 'preview' ? '正在抓取' : '预览' }}
+      </button>
+      <button class="btn primary" type="submit" form="site-form" :disabled="!previewed || !!busy || !form.name.trim()">
+        <span v-if="busy === 'save'" class="spin" />保存
+      </button>
+    </template>
+  </Modal>
+</template>
+
+<style scoped>
+.choices {
+  display: grid;
+  gap: 10px;
+}
+.choice {
+  display: grid;
+  gap: 4px;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--well);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+.choice:hover {
+  background: var(--wash);
+}
+.choice:active {
+  transform: scale(0.99);
+}
+.section {
+  padding: 16px;
+  border-radius: 20px;
+}
+.section :deep(.input) {
+  background: var(--card);
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.preview {
+  padding-top: 4px;
+}
+.hint {
+  margin-right: auto;
+}
+@media (max-width: 640px) {
+  .hint {
+    display: none;
+  }
+}
+</style>

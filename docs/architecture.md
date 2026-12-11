@@ -71,7 +71,14 @@ src/vpswatch/
     routes.py         REST 接口
   services.py         把以上组件装配在一起（依赖注入的唯一入口，测试也用它）
   cli.py              vpswatch serve / set-password / preview / version
+  bus.py              进程内事件总线，供 /api/stream（SSE）推送给网页
+  web/dist/           前端构建产物（不入库，由 web/ 构建）
+web/                  Vue 3 + Vite 前端
+  src/schema.js       把商家和通知渠道的 JSON Schema 变成表单
+  src/views/          总览（库存墙）、站点、站点详情、关注规则、通知渠道、记录
 ```
+
+前端没有引入 UI 组件库和路由库，只依赖 Vue 和自托管的 Inter 字体。CSP 只允许同源资源。
 
 依赖方向只能向下：`api → services → engine / orders / notify → providers → fetch → errors / domain`，`store` 只被 `services`、`engine`、`orders`、`notify`、`api` 使用。`domain` 不依赖任何模块。
 
@@ -165,7 +172,7 @@ src/vpswatch/
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | M1 | 核心骨架：领域模型、抓取、三个通用商家、调度、发件箱、四个通知渠道、存储、REST API、CLI、测试、CI | 本次完成 |
-| M2 | 前端：Vue 3 + Vite，根据 JSON Schema 自动生成表单，「先预览、再保存」，补货历史图表，SSE 实时刷新 | 待做 |
+| M2 | 前端：Vue 3 + Vite，根据 JSON Schema 自动生成表单，「先预览、再保存」，补货历史图表，SSE 实时刷新 | 已完成 |
 | M3 | 商家账号（加密保存、会话保活）、WHMCS 锁单，VMISS / DMIT 专用适配，WHMCS 商品组自动发现 | 待做 |
 | M4 | 安装脚本、按 Release 标签升级并可回滚、v0.6 数据迁移，合并到 `main` 并发布 v1.0.0 | 待做 |
 | M5 | 补货规律统计（间隔、持续时长）、无人关注的站点自动降频、按渠道路由不同事件 | 待做 |

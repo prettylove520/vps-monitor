@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .. import providers
+from ..bus import Bus
 from ..domain import Event, Product, Site, Watch
 from ..errors import Blocked, ConfigError, FetchError, ParseError, VpsWatchError
 from ..fetch import Fetcher
@@ -55,8 +56,10 @@ class Engine:
         max_concurrency: int = 4,
         host_spacing: float = 10.0,
         clock: Callable[[], float] = time.time,
+        bus: Bus | None = None,
     ):
         self.repo = repo
+        self.bus = bus or Bus()
         self.outbox = outbox
         self.orders = orders
         self.fetcher_factory = fetcher_factory
@@ -136,6 +139,11 @@ class Engine:
 
     # one poll -------------------------------------------------------------------------------------------
     async def poll(self, site: Site) -> PollResult:
+        result = await self._poll(site)
+        self.bus.publish({"type": "site", "id": site.id, "ok": result.ok})
+        return result
+
+    async def _poll(self, site: Site) -> PollResult:
         try:
             provider = providers.create(site.provider, site.options)
             async with self.fetcher_factory(site.proxy) as fetcher:

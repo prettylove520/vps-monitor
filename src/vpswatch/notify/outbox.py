@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import httpx
 
+from ..bus import Bus
 from ..domain import Event
 from ..errors import VpsWatchError
 from ..store import Repository
@@ -31,8 +32,10 @@ class Outbox:
         *,
         client_factory: Callable[[], httpx.AsyncClient] = lambda: httpx.AsyncClient(timeout=15),
         clock: Callable[[], float] = time.time,
+        bus: Bus | None = None,
     ):
         self.repo = repo
+        self.bus = bus or Bus()
         self.client_factory = client_factory
         self.clock = clock
         self.wakeup = asyncio.Event()
@@ -43,6 +46,7 @@ class Outbox:
         if not count:
             self.repo.log(None, "warning", f"没有可用的通知渠道，消息未发送：{event.title}")
         self.wakeup.set()
+        self.bus.publish({"type": "event", "kind": event.kind, "title": event.title, "urgent": event.urgent})
         return count
 
     async def deliver_due(self) -> int:

@@ -15,14 +15,19 @@ from .util import https_url, parse_money, visible_soup
 
 
 class HtmlOptions(Options):
-    url: str = Field(description="商品列表页面")
-    item_selector: str = Field(min_length=1, max_length=200, description="每个商品卡片的 CSS 选择器")
-    name_selector: str = Field(min_length=1, max_length=200, description="卡片内商品名称的选择器")
-    price_selector: str = Field(default="", max_length=200)
-    link_selector: str = Field(default="", max_length=200, description="卡片内商品链接，用作商品标识")
-    currency: str = Field(default="", max_length=8)
-    out_stock_text: str = Field(min_length=1, max_length=100, description="缺货时卡片里出现的文字")
+    url: str = Field(title="页面地址", description="商品列表页面")
+    item_selector: str = Field(
+        title="商品卡片选择器", min_length=1, max_length=200, description="每个商品卡片的 CSS 选择器"
+    )
+    name_selector: str = Field(title="名称选择器", min_length=1, max_length=200, description="卡片内商品名称的选择器")
+    price_selector: str = Field(title="价格选择器", default="", max_length=200)
+    link_selector: str = Field(
+        title="链接选择器", default="", max_length=200, description="卡片内商品链接，用作商品标识"
+    )
+    currency: str = Field(title="币种", default="", max_length=8)
+    out_stock_text: str = Field(title="缺货文字", min_length=1, max_length=100, description="缺货时卡片里出现的文字")
     in_stock_text: str = Field(
+        title="有货文字",
         default="",
         max_length=100,
         description="有货时出现的文字；留空表示没有缺货文字就算有货（页面改版时可能误报）",

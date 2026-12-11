@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from .bus import Bus
 from .config import Settings
 from .engine import Engine
 from .engine.engine import FetcherFactory
@@ -32,6 +33,7 @@ class Services:
     outbox: Outbox
     engine: Engine
     orders: OrderService
+    bus: Bus
     background: bool = True
 
     @classmethod
@@ -46,11 +48,12 @@ class Services:
     ) -> Services:
         repo = open_repository(settings)
         factory: FetcherFactory = fetcher_factory or (lambda proxy: Fetcher(proxy))
-        outbox = Outbox(repo, clock=clock, **({"client_factory": notify_client} if notify_client else {}))
+        bus = Bus()
+        outbox = Outbox(repo, clock=clock, bus=bus, **({"client_factory": notify_client} if notify_client else {}))
         orders = OrderService(repo, outbox, factory, clock)
-        engine = Engine(repo, outbox, fetcher_factory=factory, orders=orders, clock=clock,
+        engine = Engine(repo, outbox, fetcher_factory=factory, orders=orders, clock=clock, bus=bus,
                         max_concurrency=settings.max_concurrency, host_spacing=settings.host_spacing)  # fmt: skip
-        return cls(settings, repo, outbox, engine, orders, background)
+        return cls(settings, repo, outbox, engine, orders, bus, background)
 
     def close(self) -> None:
         self.repo.db.close()

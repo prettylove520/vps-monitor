@@ -31,13 +31,15 @@ DOMAIN_MARKERS = ("frmProductDomain", 'id="productDomain"', "a=domainoptions")
 
 class WhmcsProduct(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    pid: int = Field(ge=1, le=999_999_999, description="下单链接 cart.php?a=add&pid= 后面的数字")
-    name: str = Field(default="", max_length=100, description="显示名称，留空用 pid")
+    pid: int = Field(title="商品编号 pid", ge=1, le=999_999_999, description="下单链接 cart.php?a=add&pid= 后面的数字")
+    name: str = Field(title="显示名称", default="", max_length=100, description="显示名称，留空用 pid")
 
 
 class WhmcsOptions(Options):
-    base_url: str = Field(description="WHMCS 地址，如 https://example.com/billing/，也可以粘贴任意下单链接")
-    products: list[WhmcsProduct] = Field(min_length=1, max_length=50)
+    base_url: str = Field(
+        title="WHMCS 地址", description="WHMCS 地址，如 https://example.com/billing/，也可以粘贴任意下单链接"
+    )
+    products: list[WhmcsProduct] = Field(title="监控的商品", min_length=1, max_length=50)
 
     @field_validator("base_url")
     @classmethod

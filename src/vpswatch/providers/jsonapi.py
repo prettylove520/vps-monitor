@@ -19,15 +19,21 @@ from .util import https_url, to_decimal
 
 
 class JsonApiOptions(Options):
-    url: str = Field(description="接口地址")
-    page_url: str = Field(default="", description="通知里打开的商店页面，留空用接口地址")
-    items_path: str = Field(default="", max_length=120, description="商品列表路径，如 data.items；留空表示根就是列表")
-    key_field: str = Field(default="id", min_length=1, max_length=60)
-    name_field: str = Field(default="name", min_length=1, max_length=60)
-    stock_field: str = Field(default="stock", min_length=1, max_length=60, description="大于 0 或 true 视为有货")
-    price_field: str = Field(default="", max_length=60)
-    currency: str = Field(default="", max_length=8)
-    only_keys: list[str] = Field(default_factory=list, max_length=200, description="只保留这些商品，留空保留全部")
+    url: str = Field(title="接口地址", description="接口地址")
+    page_url: str = Field(title="商店页面", default="", description="通知里打开的商店页面，留空用接口地址")
+    items_path: str = Field(
+        title="商品列表路径", default="", max_length=120, description="商品列表路径，如 data.items；留空表示根就是列表"
+    )
+    key_field: str = Field(title="商品标识字段", default="id", min_length=1, max_length=60)
+    name_field: str = Field(title="名称字段", default="name", min_length=1, max_length=60)
+    stock_field: str = Field(
+        title="库存字段", default="stock", min_length=1, max_length=60, description="大于 0 或 true 视为有货"
+    )
+    price_field: str = Field(title="价格字段", default="", max_length=60)
+    currency: str = Field(title="币种", default="", max_length=8)
+    only_keys: list[str] = Field(
+        title="只监控这些商品", default_factory=list, max_length=200, description="只保留这些商品，留空保留全部"
+    )
 
     @field_validator("url")
     @classmethod

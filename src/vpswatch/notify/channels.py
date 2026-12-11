@@ -86,8 +86,10 @@ class Telegram(Channel):
     kind, label = "telegram", "Telegram"
 
     class Config(ChannelConfig):
-        bot_token: str = Field(pattern=r"^\d{5,}:[A-Za-z0-9_-]{30,}$", description="@BotFather 给的 Token")
-        chat_id: str = Field(pattern=r"^-?\d{1,20}$|^@\w{5,}$")
+        bot_token: str = Field(
+            title="Bot Token", pattern=r"^\d{5,}:[A-Za-z0-9_-]{30,}$", description="@BotFather 给的 Token"
+        )
+        chat_id: str = Field(title="Chat ID", pattern=r"^-?\d{1,20}$|^@\w{5,}$")
 
     config: Config
 
@@ -103,9 +105,9 @@ class Bark(Channel):
     kind, label = "bark", "Bark（iOS）"
 
     class Config(ChannelConfig):
-        server: str = Field(default="https://api.day.app")
-        device_key: str = Field(pattern=r"^[A-Za-z0-9]{10,64}$")
-        sound: str = Field(default="alarm", max_length=40)
+        server: str = Field(title="服务器", default="https://api.day.app")
+        device_key: str = Field(title="设备 Key", pattern=r"^[A-Za-z0-9]{10,64}$")
+        sound: str = Field(title="紧急提醒铃声", default="alarm", max_length=40)
 
         @field_validator("server")
         @classmethod
@@ -131,7 +133,7 @@ class ServerChan(Channel):
     kind, label = "serverchan", "Server 酱（微信）"
 
     class Config(ChannelConfig):
-        send_key: str = Field(pattern=r"^[A-Za-z0-9]{10,80}$")
+        send_key: str = Field(title="SendKey", pattern=r"^[A-Za-z0-9]{10,80}$")
 
     config: Config
 
@@ -147,7 +149,7 @@ class Webhook(Channel):
     kind, label = "webhook", "Webhook（JSON）"
 
     class Config(ChannelConfig):
-        url: str
+        url: str = Field(title="接收地址", description="HTTPS 地址，收到事件的 JSON")
 
         @field_validator("url")
         @classmethod

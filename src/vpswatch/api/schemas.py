@@ -18,6 +18,7 @@ class PreviewIn(Body):
     provider: str = Field(max_length=40)
     options: dict[str, Any]
     proxy: str = Field(default="", max_length=500)
+    site_id: int | None = Field(default=None, description="代理留空时沿用该站点已保存的代理")
 
 
 class SiteIn(Body):

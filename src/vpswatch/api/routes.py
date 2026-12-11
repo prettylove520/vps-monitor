@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import time
 from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 
 from .. import __version__, providers
 from ..domain import Site, Watch
@@ -81,7 +84,11 @@ async def preview(body: PreviewIn, request: Request) -> dict[str, Any]:
     from ..engine import preview as run_preview
 
     s = svc(request)
-    products = await run_preview(body.provider, body.options, check_proxy(body.proxy), s.engine.fetcher_factory)
+    proxy = check_proxy(body.proxy)
+    if not proxy and body.site_id:
+        site = s.repo.get_site(body.site_id)
+        proxy = site.proxy if site else ""
+    products = await run_preview(body.provider, body.options, proxy, s.engine.fetcher_factory)
     return {"products": [p.to_dict() for p in products]}
 
 
@@ -289,3 +296,23 @@ def orders(request: Request) -> list[dict[str, Any]]:
 @api.get("/outbox")
 def outbox(request: Request) -> list[dict[str, Any]]:
     return svc(request).repo.outbox_rows()
+
+
+# live stream ----------------------------------------------------------------------------------------------
+@api.get("/stream")
+async def stream(request: Request) -> StreamingResponse:
+    """Server-sent events: site polled, notification queued. The UI reloads what changed."""
+    bus = svc(request).bus
+
+    async def events():  # type: ignore[no-untyped-def]
+        async with bus.subscribe() as queue:
+            yield "retry: 3000\n\n"
+            while not await request.is_disconnected():
+                try:
+                    message = await asyncio.wait_for(queue.get(), timeout=15)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                yield f"data: {json.dumps(message, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})

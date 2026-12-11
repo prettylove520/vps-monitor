@@ -28,7 +28,14 @@ vpswatch preview whmcs '{"base_url":"https://example.com/billing/","products":[{
 ```bash
 export VPSWATCH_DATA=./data VPSWATCH_COOKIE_SECURE=0
 vpswatch set-password
-vpswatch serve   # http://127.0.0.1:18080，网页前端在 M2 交付，目前只有 REST API
+vpswatch serve   # http://127.0.0.1:18080
+```
+
+网页前端在 `web/`（Vue 3 + Vite），构建产物放进 Python 包里由 `vpswatch serve` 直接提供：
+
+```bash
+cd web && npm ci && npm run build   # 输出到 src/vpswatch/web/dist
+npm run dev                         # 开发模式，http://127.0.0.1:5173，接口转发到 18080
 ```
 
 ## 原则

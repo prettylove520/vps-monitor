@@ -111,3 +111,12 @@ def test_diff_pure():
         ("restock", "a"), ("new", "c"), ("removed", "b")
     }  # fmt: skip
     assert diff(None, after) == []
+
+
+async def test_live_bus_reports_polls_and_events(services):
+    site = setup(services)
+    async with services.bus.subscribe() as queue:
+        await poll(services, site, [product(Stock.IN)])
+        messages = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert {"type": "event", "kind": "restock", "title": "补货：Plan a", "urgent": True} in messages
+    assert {"type": "site", "id": site, "ok": True} in messages
