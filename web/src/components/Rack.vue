@@ -246,7 +246,7 @@ async function check(site) {
 }
 .pmeta {
   font-size: 11px;
-  color: #6e7076;
+  color: #8e9096; /* 5.1:1 on the port */
 }
 .port.in_stock .pname {
   color: var(--on-dark);
