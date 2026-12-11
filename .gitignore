@@ -3,3 +3,11 @@ data/
 .env
 __pycache__/
 *.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+src/vpswatch/web/dist/
+.claude/
+web/node_modules/
+build/
+dist/

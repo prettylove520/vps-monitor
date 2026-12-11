@@ -1,0 +1,45 @@
+name: release
+# Push a tag vX.Y.Z (matching vpswatch.__version__) to publish a release that servers can upgrade to.
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Test
+        run: |
+          pip install -e ".[dev]"
+          ruff check src tests && ruff format --check src tests && pytest -q
+      - name: Build wheel
+        run: |
+          set -euo pipefail
+          version=$(python -c "import vpswatch; print(vpswatch.__version__)")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != version $version"; exit 1; }
+          pip install build
+          python -m build --wheel --outdir dist
+          wheel="dist/vpswatch-$version-py3-none-any.whl"
+          test -f "$wheel"
+          python -m zipfile -l "$wheel" | grep -q "vpswatch/web/dist/index.html"
+          cp deploy/vpswatchctl.sh dist/
+          (cd dist && sha256sum "vpswatch-$version-py3-none-any.whl" vpswatchctl.sh > SHA256SUMS)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="## v$VERSION" '$0==v{f=1;next} /^## v/{f=0} f' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "v$VERSION" --notes-file notes.md

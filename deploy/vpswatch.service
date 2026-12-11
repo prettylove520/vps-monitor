@@ -1,0 +1,21 @@
+[Unit]
+Description=VPS Watch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=vpswatch
+Group=vpswatch
+EnvironmentFile=/etc/vpswatch.env
+ExecStart=/opt/vpswatch/current/bin/vpswatch serve
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vpswatch
+
+[Install]
+WantedBy=multi-user.target
