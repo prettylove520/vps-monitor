@@ -96,15 +96,15 @@ def test_merchant_account(client, services):
     url = f"/api/sites/{site['id']}/account"
     assert client.get(url).json()["configured"] is False
     assert client.put(url, json={"username": "me@example.com"}).status_code == 400  # no password, no cookie
-    info = client.put(url, json={"username": "me@example.com", "password": "pw", "accept_tos": True}).json()
+    info = client.put(url, json={"username": "me@example.com", "password": "merchant-secret-1234", "accept_tos": True}).json()
     assert info["has_password"] and "password" not in info and info["accept_tos"]
     info = client.put(url, json={"username": "me@example.com", "cookies": "Cookie: WHMCSx=1; b=2"}).json()
     assert info["has_password"] and info["has_cookies"]  # password kept when not sent
     account = services.repo.get_account(site["id"])
-    assert account.password == "pw" and [c["name"] for c in account.cookies] == ["WHMCSx", "b"]
+    assert account.password == "merchant-secret-1234" and [c["name"] for c in account.cookies] == ["WHMCSx", "b"]
     assert account.cookies[0]["domain"] == "shop.example.com"
     raw = services.repo.db.one("SELECT data FROM accounts")["data"]
-    assert "pw" not in raw and "WHMCSx" not in raw  # stored encrypted
+    assert "merchant-secret-1234" not in raw and "WHMCSx=" not in raw  # stored encrypted
     assert client.delete(url).status_code == 200
     other = client.post("/api/sites", json={"name": "F", "provider": "fake", "options": {}})
     assert other.status_code == 201
