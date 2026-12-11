@@ -9,3 +9,5 @@ __pycache__/
 src/vpswatch/web/dist/
 .claude/
 web/node_modules/
+build/
+dist/

@@ -172,11 +172,10 @@ web/                  Vue 3 + Vite 前端
 
 ## 8. 部署与升级
 
-- 运行：`pip install .` 后执行 `vpswatch serve`，监听 `127.0.0.1:18080`，前面放 nginx。示例在 `deploy/`。
-- 升级：只拉取打了标签的 GitHub Release，不跟随 `main` 分支（M4）。
-- 迁移：提供 `vpswatch import-v0 /var/lib/vps-watch/watch.db`，把 v0.6 的任务转换成站点和关注规则。BERO 任务不迁移（M4）。
-
-`main` 分支目前仍是 v0.6.x。德国服务器的「一键更新」拉取的是 `main`，所以 v1 在 `v1` 分支开发，等迁移工具完成后再合并到 `main`，否则会把线上服务更新坏。
+- 发布：推送标签 `vX.Y.Z`（必须等于 `vpswatch.__version__`）触发 `.github/workflows/release.yml`：跑测试、构建前端和 wheel，把 wheel、`vpswatchctl.sh` 和 `SHA256SUMS` 发到 GitHub Release。
+- 安装和升级：`deploy/vpswatchctl.sh`。每个版本装进独立的 venv `/opt/vpswatch/releases/<版本>`，`/opt/vpswatch/current` 是指向当前版本的符号链接，systemd 服务从 `current` 启动。升级 = 校验并装好新版本 → 备份数据库 → 切换链接 → 重启 → 检查 `/healthz` 报告的版本号；不通过就切回旧链接、恢复备份。手动 `rollback` 时，只有数据库结构变了才需要恢复备份（会丢升级后的新数据，所以要 `--yes`）。
+- 迁移：`vpswatch import-v0` 只读打开 v0.6 的 `watch.db`，按「适配方式 + 商店地址 + 解析规则 + 代理」把任务合并成站点，每个任务变成一条关注规则；先校验 `encryption.key` 能解开所有密钥，再写入任何数据。通用网页规则的任务缺少 v1 需要的名称选择器，导入时猜一个并暂停站点。v0.6 的 werkzeug 密码哈希可以直接验证，首次登录后换成 scrypt。
+- v0.6 的「一键更新」读取 `main` 上的 `version.py` 并要求 `app.py` 等文件存在。v1 没有这些文件，所以 `main` 合并 v1 后，旧服务器的检查更新只会失败，不会被更新坏；迁移必须在服务器上手动运行安装脚本。
 
 ## 9. 里程碑
 
@@ -185,5 +184,5 @@ web/                  Vue 3 + Vite 前端
 | M1 | 核心骨架：领域模型、抓取、三个通用商家、调度、发件箱、四个通知渠道、存储、REST API、CLI、测试、CI | 本次完成 |
 | M2 | 前端：Vue 3 + Vite，根据 JSON Schema 自动生成表单，「先预览、再保存」，补货历史图表，SSE 实时刷新 | 已完成 |
 | M3 | 商家账号（加密保存、会话保活）、WHMCS 锁单（付款拦截、试运行），WHMCS 商品组自动发现 | 已完成。VMISS / DMIT 都是 WHMCS 店，先用通用 WHMCS 适配；遇到它们的特殊页面再加专用适配 |
-| M4 | 安装脚本、按 Release 标签升级并可回滚、v0.6 数据迁移，合并到 `main` 并发布 v1.0.0 | 待做 |
+| M4 | 安装脚本、按 Release 标签升级并可回滚、v0.6 数据迁移，合并到 `main` 并发布 v1.0.0 | 已完成 |
 | M5 | 补货规律统计（间隔、持续时长）、无人关注的站点自动降频、按渠道路由不同事件 | 待做 |
