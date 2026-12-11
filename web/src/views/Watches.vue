@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { api } from '../api'
-import { loadAll, siteOf, state, toast } from '../store'
+import { ask, loadAll, siteOf, state, toast } from '../store'
 import Icon from '../components/Icon.vue'
 import Toggle from '../components/Toggle.vue'
 import WatchEditor from './WatchEditor.vue'
@@ -38,7 +38,7 @@ async function setEnabled(w, enabled) {
 }
 
 async function remove(w) {
-  if (!confirm(`删除关注规则「${w.name}」？`)) return
+  if (!(await ask(`删除关注规则「${w.name}」？`, '删除后这些商品补货不再提醒。'))) return
   await api(`/watches/${w.id}`, { method: 'DELETE' }).catch((e) => toast(e.message, 'warn'))
   await loadAll()
 }
@@ -48,8 +48,9 @@ async function remove(w) {
   <div>
     <header class="page-head">
       <div>
+        <span class="tag">关注 · {{ state.watches.length }}</span>
         <h1>关注规则</h1>
-        <p class="muted">商品从「不满足」变为「有货且满足规则」时提醒一次；规则修改后重新判断。</p>
+        <p class="muted">商品从「不满足」变成「有货且满足规则」时提醒一次。改了规则会重新判断。</p>
       </div>
       <button class="btn primary" type="button" :disabled="!state.sites.length" @click="editing = {}">
         <Icon name="plus" :size="16" />添加关注
@@ -57,31 +58,31 @@ async function remove(w) {
     </header>
 
     <div v-if="!state.watches.length" class="card empty">
-      <h3>还没有关注规则</h3>
+      <h2>还没有关注规则</h2>
       <p class="muted">没有规则时，补货只记录、不提醒。{{ state.sites.length ? '' : '请先添加站点。' }}</p>
     </div>
 
-    <div class="list">
-      <article v-for="w in state.watches" :key="w.id" class="card watch" :class="{ off: !w.enabled }">
+    <ul class="card rows list" v-if="state.watches.length">
+      <li v-for="w in state.watches" :key="w.id" class="row watch" :class="{ off: !w.enabled }">
         <Toggle :model-value="w.enabled" :label="`${w.name} 启用`" @update:model-value="setEnabled(w, $event)" />
         <div class="grow">
           <h2 class="ellipsis">{{ w.name }}</h2>
-          <p class="label">{{ siteOf(w.site_id)?.name || '已删除站点' }}</p>
-          <div class="tags">
-            <span v-for="c in conditions(w)" :key="c" class="pill">{{ c }}</span>
-            <span v-if="w.auto_order" class="pill dark">自动锁单 × {{ w.max_orders }}</span>
-          </div>
+          <p class="label ellipsis">{{ siteOf(w.site_id)?.name || '已删除站点' }}</p>
+          <p class="cond">
+            <span v-for="c in conditions(w)" :key="c">{{ c }}</span>
+            <span v-if="w.auto_order" class="order">自动锁单 · 最多 {{ w.max_orders }} 次</span>
+          </p>
         </div>
         <div class="now">
-          <span class="num">{{ hits(w) }}</span>
+          <b class="num">{{ hits(w) }}</b>
           <span class="label">款现在有货</span>
         </div>
         <div class="actions">
-          <button class="btn icon ghost" type="button" :aria-label="`编辑 ${w.name}`" @click="editing = w"><Icon name="edit" :size="16" /></button>
-          <button class="btn icon ghost danger" type="button" :aria-label="`删除 ${w.name}`" @click="remove(w)"><Icon name="trash" :size="16" /></button>
+          <button class="btn" type="button" @click="editing = w">编辑</button>
+          <button class="btn danger" type="button" @click="remove(w)">删除</button>
         </div>
-      </article>
-    </div>
+      </li>
+    </ul>
 
     <WatchEditor v-if="editing" :watch="editing.id ? editing : null" @close="editing = null" />
   </div>
@@ -89,41 +90,44 @@ async function remove(w) {
 
 <style scoped>
 .list {
-  display: grid;
-  gap: 10px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 .watch {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 16px 20px;
+  gap: 20px;
+  padding: 16px 0;
 }
 .watch.off .grow,
 .watch.off .now {
-  opacity: 0.55;
+  opacity: 0.5;
 }
-.tags {
+.cond {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 4px 0;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
 }
-.pill.dark {
-  background: var(--dark);
-  color: #fff;
+.cond span + span::before {
+  content: '·';
+  margin: 0 8px;
+  color: var(--ink-3);
+}
+.order {
+  color: var(--ink);
+  font-weight: 500;
 }
 .now {
   display: grid;
   justify-items: end;
   min-width: 84px;
 }
-.now .num {
-  font-size: 24px;
+.now b {
+  font-size: 28px;
   font-weight: 600;
   line-height: 1.1;
-}
-.actions {
-  display: flex;
+  letter-spacing: -0.02em;
 }
 @media (max-width: 640px) {
   .watch {
@@ -131,7 +135,7 @@ async function remove(w) {
     gap: 12px;
   }
   .grow {
-    flex-basis: calc(100% - 60px);
+    flex-basis: calc(100% - 64px);
   }
   .now {
     justify-items: start;

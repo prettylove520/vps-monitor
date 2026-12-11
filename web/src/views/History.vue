@@ -30,6 +30,7 @@ watch([tab, siteId], load)
   <div>
     <header class="page-head">
       <div>
+        <span class="tag">记录</span>
         <h1>记录</h1>
         <p class="muted">库存变化、通知投递、锁单结果和运行日志。</p>
       </div>
@@ -60,20 +61,20 @@ watch([tab, siteId], load)
       <ul v-if="tab === 'stock'" class="rows">
         <li v-if="!stock.length" class="muted">暂无记录。</li>
         <li v-for="e in stock" :key="e.id" class="row">
-          <span class="pill" :class="{ in: e.kind === 'restock' }">{{ CHANGE[e.kind] }}</span>
+          <span class="kind" :class="e.kind">{{ CHANGE[e.kind] }}</span>
           <div class="grow">
             <p class="ellipsis">{{ e.product.name }}</p>
             <p class="label">{{ siteOf(e.site_id)?.name || '已删除站点' }}</p>
           </div>
-          <span class="num muted hide-s">{{ price(e.product) }}</span>
-          <span class="label num">{{ datetime(e.created) }}</span>
+          <span class="mono muted small hide-s">{{ price(e.product) }}</span>
+          <span class="tag">{{ datetime(e.created) }}</span>
         </li>
       </ul>
 
       <ul v-else-if="tab === 'outbox'" class="rows">
         <li v-if="!state.outbox.length" class="muted">还没有发送过通知。</li>
         <li v-for="o in state.outbox" :key="o.id" class="row">
-          <span class="pill" :class="{ ok: o.status === 'sent', error: o.status === 'failed' }"><i class="dot" />{{ OUTBOX[o.status] }}</span>
+          <span class="state kind" :class="{ ok: o.status === 'sent', error: o.status === 'failed' }">{{ OUTBOX[o.status] }}</span>
           <div class="grow">
             <p class="ellipsis">{{ o.event.title }}</p>
             <p class="label ellipsis">
@@ -81,30 +82,29 @@ watch([tab, siteId], load)
               ><template v-if="o.error"> · {{ o.error }}</template>
             </p>
           </div>
-          <span class="label num">{{ datetime(o.created) }}</span>
+          <span class="tag">{{ datetime(o.created) }}</span>
         </li>
       </ul>
 
       <ul v-else-if="tab === 'orders'" class="rows">
         <li v-if="!orders.length" class="muted">还没有锁单记录。</li>
         <li v-for="o in orders" :key="o.id" class="row">
-          <span class="pill" :class="{ in: o.status === 'locked', error: o.status === 'failed' }">{{ ORDER[o.status] }}</span>
+          <span class="state kind" :class="{ ok: o.status === 'locked', error: o.status === 'failed' }">{{ ORDER[o.status] }}</span>
           <div class="grow">
             <p class="ellipsis">{{ siteOf(o.site_id)?.name || '已删除站点' }} · {{ o.product_key }}</p>
             <p class="label ellipsis">{{ o.message }}</p>
           </div>
-          <a v-if="o.invoice_url" class="btn small" :href="o.invoice_url" target="_blank" rel="noopener noreferrer">去付款</a>
-          <span class="label num">{{ datetime(o.created) }}</span>
+          <a v-if="o.invoice_url" class="btn" :href="o.invoice_url" target="_blank" rel="noopener noreferrer">去付款</a>
+          <span class="tag">{{ datetime(o.created) }}</span>
         </li>
       </ul>
 
-      <ul v-else class="rows">
+      <ol v-else class="log mono">
         <li v-if="!logs.length" class="muted">暂无日志。</li>
-        <li v-for="l in logs" :key="l.id" class="row log">
-          <span class="label num">{{ datetime(l.created) }}</span>
-          <span class="grow" :class="{ warn: l.level === 'warning' }">{{ l.message }}</span>
+        <li v-for="l in logs" :key="l.id" :class="{ warn: l.level === 'warning' }">
+          <time>{{ datetime(l.created) }}</time><span>{{ l.message }}</span>
         </li>
-      </ul>
+      </ol>
     </section>
   </div>
 </template>
@@ -114,43 +114,83 @@ watch([tab, siteId], load)
   min-width: 200px;
 }
 .tabs {
-  display: inline-flex;
-  gap: 4px;
+  display: flex;
+  gap: 24px;
   margin-bottom: var(--gap);
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--bg-deep);
+  box-shadow: inset 0 -1px 0 var(--line);
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 .tabs button {
-  min-height: 34px;
-  padding: 0 16px;
+  position: relative;
+  min-height: 40px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: transparent;
+  background: none;
   color: var(--ink-2);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background var(--dur) var(--ease);
+  transition: color var(--dur) var(--ease);
 }
+.tabs button::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur) var(--ease);
+}
+.tabs button:hover,
 .tabs button.on {
-  background: var(--card);
   color: var(--ink);
-  box-shadow: var(--shadow);
+}
+.tabs button.on::after {
+  transform: scaleX(1);
+}
+.kind {
+  min-width: 5em;
+  font-size: 13px;
+  font-weight: 500;
+}
+.kind.soldout,
+.kind.removed {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+.small {
+  font-size: 12px;
+}
+.grow p:first-child {
+  font-weight: 500;
 }
 .log {
-  align-items: flex-start;
-  font-size: 13px;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.5;
 }
-.warn {
+.log li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+}
+.log time {
+  color: var(--ink-2);
+}
+.log .warn span {
   color: var(--warn);
 }
 @media (max-width: 640px) {
   .hide-s {
     display: none;
-  }
-  .tabs {
-    display: flex;
-    overflow-x: auto;
   }
 }
 </style>

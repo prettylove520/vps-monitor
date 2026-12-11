@@ -42,7 +42,7 @@ input {
   width: 40px;
   height: 24px;
   border-radius: 999px;
-  background: var(--bg-deep);
+  background: var(--well-2);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
   transition: background var(--dur) var(--ease);
 }
@@ -53,18 +53,18 @@ input {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--card);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   transition: transform var(--dur) var(--ease);
 }
 input:checked + .track {
-  background: var(--accent);
+  background: var(--ink);
 }
 input:checked + .track .knob {
   transform: translateX(16px);
 }
 input:focus-visible + .track {
-  outline: 2px solid var(--accent-1);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 </style>

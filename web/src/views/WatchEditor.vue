@@ -165,7 +165,8 @@ legend {
   font-size: 11px;
 }
 .chip.on .label {
-  color: #24502c;
+  color: inherit;
+  opacity: 0.7;
 }
 .three {
   grid-template-columns: repeat(3, minmax(0, 1fr));

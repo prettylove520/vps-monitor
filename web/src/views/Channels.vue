@@ -3,7 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { api } from '../api'
 import { EVENT_KIND } from '../format'
 import { clean, initial } from '../schema'
-import { loadAll, state, toast } from '../store'
+import { ask, loadAll, state, toast } from '../store'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import SchemaForm from '../components/SchemaForm.vue'
@@ -15,6 +15,15 @@ const error = ref('')
 const busy = ref(false)
 const kinds = computed(() => state.channelKinds.filter((k) => k.kind !== 'memory'))
 const kindOf = (kind) => state.channelKinds.find((k) => k.kind === kind)
+// Delivery of the recent notifications, per channel.
+const delivery = computed(() => {
+  const by = {}
+  for (const o of state.outbox) {
+    const c = (by[o.channel_id] ||= { sent: 0, failed: 0, expired: 0, pending: 0 })
+    c[o.status] = (c[o.status] || 0) + 1
+  }
+  return by
+})
 
 function open(channel = null) {
   const kind = channel?.kind || kinds.value[0]?.kind
@@ -79,7 +88,7 @@ async function setEnabled(c, enabled) {
   await loadAll()
 }
 async function remove(c) {
-  if (!confirm(`删除通知渠道「${c.name}」？`)) return
+  if (!(await ask(`删除通知渠道「${c.name}」？`, '已保存的密钥会一起删除。'))) return
   await api(`/channels/${c.id}`, { method: 'DELETE' }).catch((e) => toast(e.message, 'warn'))
   await loadAll()
 }
@@ -89,61 +98,73 @@ async function remove(c) {
   <div>
     <header class="page-head">
       <div>
+        <span class="tag">通知 · {{ state.channels.length }}</span>
         <h1>通知渠道</h1>
-        <p class="muted">密钥加密保存，页面不会再显示。发送失败会自动重试，补货消息超过 30 分钟未送达则放弃。</p>
+        <p class="muted">密钥加密保存，页面不再显示。发送失败会自动重试；补货消息 30 分钟内没送达就放弃，免得过时。</p>
       </div>
-      <div class="head-actions">
+      <div class="actions">
         <button class="btn" type="button" :disabled="!state.channels.length" @click="testAll">全部测试</button>
         <button class="btn primary" type="button" @click="open()"><Icon name="plus" :size="16" />添加渠道</button>
       </div>
     </header>
 
     <div v-if="!state.channels.length" class="card empty">
-      <h3>还没有通知渠道</h3>
+      <h2>还没有通知渠道</h2>
       <p class="muted">支持 Telegram、Bark（iPhone 紧急提醒）、Server 酱（微信）和 Webhook。</p>
-      <button class="btn primary" type="button" @click="open()">添加渠道</button>
     </div>
 
     <div class="grid">
-      <article v-for="c in state.channels" :key="c.id" class="card channel">
-        <div class="top">
+      <article v-for="c in state.channels" :key="c.id" class="card channel" :class="{ off: !c.enabled }">
+        <header class="top">
           <div class="grow">
             <h2 class="ellipsis">{{ c.name }}</h2>
             <p class="label">{{ kindOf(c.kind)?.label || c.kind }}</p>
           </div>
           <Toggle :model-value="c.enabled" :label="`${c.name} 启用`" @update:model-value="setEnabled(c, $event)" />
-        </div>
-        <div class="tags">
-          <span v-if="!c.events.length" class="pill">全部事件</span>
-          <span v-for="e in c.events" :key="e" class="pill">{{ EVENT_KIND[e] }}</span>
-        </div>
+        </header>
+        <dl class="facts">
+          <div>
+            <dt class="tag">接收</dt>
+            <dd>{{ c.events.length ? c.events.map((e) => EVENT_KIND[e]).join('、') : '全部事件' }}</dd>
+          </div>
+          <div>
+            <dt class="tag">最近投递</dt>
+            <dd class="mono">
+              <template v-if="delivery[c.id]">送达 {{ delivery[c.id].sent }} · 失败 {{ delivery[c.id].failed }} · 过期 {{ delivery[c.id].expired }}</template>
+              <template v-else>—</template>
+            </dd>
+          </div>
+        </dl>
         <p v-if="results[c.id] && results[c.id] !== 'busy'" class="result" :class="{ ok: results[c.id].ok }" role="status">
           <Icon :name="results[c.id].ok ? 'check' : 'x'" :size="14" />{{ results[c.id].ok ? '测试消息已送达' : results[c.id].error }}
         </p>
         <div class="actions">
-          <button class="btn small" type="button" :disabled="results[c.id] === 'busy'" @click="test(c)">
-            <span v-if="results[c.id] === 'busy'" class="spin" />测试
+          <button class="btn" type="button" :disabled="results[c.id] === 'busy'" @click="test(c)">
+            <span v-if="results[c.id] === 'busy'" class="spin" />{{ results[c.id] === 'busy' ? '正在发送' : '发送测试' }}
           </button>
-          <button class="btn small ghost" type="button" @click="open(c)"><Icon name="edit" :size="14" />编辑</button>
-          <button class="btn small ghost danger" type="button" @click="remove(c)"><Icon name="trash" :size="14" />删除</button>
+          <button class="btn" type="button" @click="open(c)">编辑</button>
+          <button class="btn danger" type="button" @click="remove(c)">删除</button>
         </div>
       </article>
     </div>
 
     <Modal v-if="editor" :title="editor.channel ? `编辑：${editor.channel.name}` : '添加通知渠道'" @close="editor = null">
       <form id="channel-form" class="stack" @submit.prevent="save">
-        <div v-if="!editor.channel" class="seg" role="radiogroup" aria-label="渠道类型">
-          <label v-for="k in kinds" :key="k.kind" class="chip" :class="{ on: editor.kind === k.kind }">
-            <input type="radio" name="kind" :checked="editor.kind === k.kind" @change="pickKind(k.kind)" />{{ k.label }}
-          </label>
-        </div>
+        <fieldset v-if="!editor.channel">
+          <legend class="label">类型</legend>
+          <div class="seg" role="radiogroup" aria-label="渠道类型">
+            <label v-for="k in kinds" :key="k.kind" class="chip" :class="{ on: editor.kind === k.kind }">
+              <input type="radio" name="kind" :checked="editor.kind === k.kind" @change="pickKind(k.kind)" />{{ k.label }}
+            </label>
+          </div>
+        </fieldset>
         <label class="field">
           <span>名称<b class="req"> *</b></span>
           <input v-model="editor.name" class="input" required maxlength="60" />
         </label>
         <Toggle v-if="editor.channel" v-model="editor.replace">重新填写密钥和配置</Toggle>
         <SchemaForm v-if="editor.replace" :schema="kindOf(editor.kind).schema" :model="editor.config" />
-        <fieldset class="field">
+        <fieldset>
           <legend class="label">接收哪些事件（不选表示全部）</legend>
           <div class="seg">
             <label v-for="(label, e) in EVENT_KIND" v-show="e !== 'test'" :key="e" class="chip" :class="{ on: editor.events.has(e) }">
@@ -165,10 +186,6 @@ async function remove(c) {
 </template>
 
 <style scoped>
-.head-actions {
-  display: flex;
-  gap: 8px;
-}
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -176,17 +193,31 @@ async function remove(c) {
 }
 .channel {
   display: grid;
-  gap: 14px;
+  gap: 16px;
   align-content: start;
+}
+.channel.off .facts,
+.channel.off h2 {
+  opacity: 0.5;
 }
 .top {
   display: flex;
   align-items: flex-start;
   gap: 12px;
 }
-.tags,
-.seg,
-.actions {
+.facts {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-ctl);
+  background: var(--well);
+}
+.facts dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.seg {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -199,14 +230,6 @@ async function remove(c) {
   color: var(--danger);
 }
 .result.ok {
-  color: var(--accent-ink);
-}
-fieldset {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-legend {
-  margin-bottom: 8px;
+  color: var(--ink);
 }
 </style>

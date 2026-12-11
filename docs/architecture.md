@@ -79,6 +79,7 @@ web/                  Vue 3 + Vite 前端
 ```
 
 前端没有引入 UI 组件库和路由库，只依赖 Vue 和自托管的 Inter 字体。CSP 只允许同源资源。
+界面的设计决定和数字见 `docs/ui-design.md`，改界面前先改那份。
 
 依赖方向只能向下：`api → services → engine / orders / notify → providers → fetch → errors / domain`，`store` 只被 `services`、`engine`、`orders`、`notify`、`api` 使用。`domain` 不依赖任何模块。
 

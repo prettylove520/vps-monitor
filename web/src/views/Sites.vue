@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { api } from '../api'
-import { STATUS, ago, siteHost, until } from '../format'
+import { STATUS, ago, datetime, siteHost, until } from '../format'
 import { providerOf, refreshSite, state, toast } from '../store'
 import Icon from '../components/Icon.vue'
 import Ring from '../components/Ring.vue'
@@ -47,56 +47,50 @@ const inStock = (site) => site.products.filter((p) => p.stock === 'in_stock').le
   <div>
     <header class="page-head">
       <div>
+        <span class="tag">站点 · {{ state.sites.length }}</span>
         <h1>站点</h1>
-        <p class="muted">每个站点一次抓取整站商品，圆环走满即开始下一次检查。</p>
+        <p class="muted">每个站点一次读完整站商品。圆环走满就开始下一次检查。</p>
       </div>
       <button class="btn primary" type="button" @click="editing = {}"><Icon name="plus" :size="16" />添加站点</button>
     </header>
 
     <div v-if="!state.sites.length" class="card empty">
-      <h3>还没有站点</h3>
-      <p class="muted">支持 WHMCS、JSON 接口和通用网页规则。</p>
-      <button class="btn primary" type="button" @click="editing = {}">添加站点</button>
+      <h2>还没有站点</h2>
+      <p class="muted">支持 WHMCS 商家、JSON 接口和通用网页规则。保存前会先读一次，确认能读到商品。</p>
     </div>
 
     <div class="grid">
       <article v-for="s in state.sites" :key="s.id" class="card site" :class="{ paused: !s.enabled }">
-        <div class="top">
-          <Ring :progress="progress(s)" />
+        <header class="top">
           <div class="grow">
             <a :href="`#/sites/${s.id}`" class="title ellipsis">{{ s.name }}</a>
-            <p class="label ellipsis">{{ providerOf(s.provider)?.label || s.provider }} · {{ siteHost(s) }}</p>
+            <span class="state" :class="s.enabled ? s.status : ''">{{ s.enabled ? STATUS[s.status] : '已暂停' }}</span>
           </div>
           <Toggle :model-value="s.enabled" :label="`${s.name} 启用监控`" @update:model-value="setEnabled(s, $event)" />
-        </div>
+        </header>
 
-        <dl class="facts">
-          <div>
-            <dt class="label">状态</dt>
-            <dd><span class="pill" :class="s.status"><i class="dot" />{{ s.enabled ? STATUS[s.status] : '已暂停' }}</span></dd>
-          </div>
-          <div>
-            <dt class="label">有货</dt>
-            <dd class="num">{{ inStock(s) }} / {{ s.products.length }}</dd>
-          </div>
-          <div>
-            <dt class="label">上次</dt>
-            <dd>{{ ago(s.last_check, state.now) }}</dd>
-          </div>
-          <div>
-            <dt class="label">下次</dt>
-            <dd>{{ s.enabled ? until(s.next_check, state.now) : '—' }}</dd>
+        <dl class="plate">
+          <div class="wide"><dt class="tag">系统</dt><dd class="mono ellipsis">{{ providerOf(s.provider)?.label || s.provider }}</dd></div>
+          <div class="wide"><dt class="tag">地址</dt><dd class="mono ellipsis">{{ siteHost(s) || '—' }}</dd></div>
+          <div><dt class="tag">间隔</dt><dd class="mono">{{ s.interval }}S</dd></div>
+          <div><dt class="tag">有货</dt><dd class="mono">{{ inStock(s) }} / {{ s.products.length }}</dd></div>
+          <div><dt class="tag">上次</dt><dd class="mono" :title="s.last_check ? datetime(s.last_check) : ''">{{ ago(s.last_check, state.now) }}</dd></div>
+          <div class="next">
+            <dt class="tag">下次</dt>
+            <dd class="mono">
+              <Ring v-if="s.enabled" :progress="progress(s)" :size="16" />{{ s.enabled ? until(s.next_check, state.now) : '—' }}
+            </dd>
           </div>
         </dl>
 
-        <p v-if="s.last_error && s.status !== 'ok'" class="err">{{ s.last_error }}</p>
+        <p v-if="s.enabled && s.last_error && s.status !== 'ok'" class="err" :class="s.status">{{ s.last_error }}</p>
 
         <div class="actions">
-          <button class="btn small" type="button" :disabled="checking.has(s.id)" @click="check(s)">
-            <span v-if="checking.has(s.id)" class="spin" /><Icon v-else name="refresh" :size="14" />检查一次
+          <button class="btn" type="button" :disabled="checking.has(s.id) || !s.enabled" @click="check(s)">
+            <span v-if="checking.has(s.id)" class="spin" />{{ checking.has(s.id) ? '正在检查' : '立即检查' }}
           </button>
-          <button class="btn small ghost" type="button" @click="editing = s"><Icon name="edit" :size="14" />编辑</button>
-          <a class="btn small ghost" :href="`#/sites/${s.id}`">详情</a>
+          <button class="btn" type="button" @click="editing = s">编辑</button>
+          <a class="btn" :href="`#/sites/${s.id}`">详情</a>
         </div>
       </article>
     </div>
@@ -115,56 +109,68 @@ const inStock = (site) => site.products.filter((p) => p.stock === 'in_stock').le
   display: grid;
   gap: 16px;
   align-content: start;
-  transition: box-shadow var(--dur) var(--ease);
 }
-.site:hover {
-  box-shadow: var(--shadow-lift);
-}
-.site.paused .top,
-.site.paused .facts {
-  opacity: 0.6;
+.site.paused .plate,
+.site.paused .title {
+  opacity: 0.5;
 }
 .top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
+}
+.top .grow {
+  display: grid;
+  gap: 4px;
 }
 .title {
   display: block;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
   text-decoration: none;
 }
 .title:hover {
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.facts {
+/* the nameplate: engraved fields on a recessed panel */
+.plate {
   display: grid;
-  grid-template-columns: repeat(4, auto);
-  justify-content: space-between;
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 10px;
   margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-ctl);
+  background: var(--well);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
 }
-.facts dd {
+.plate .wide {
+  grid-column: span 2;
+}
+.plate div {
+  min-width: 0;
+}
+.plate dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 2px 0 0;
   font-size: 13px;
-  font-weight: 500;
+  white-space: nowrap;
 }
 .err {
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--well);
-  color: var(--ink-2);
-  font-size: 12px;
+  font-size: 13px;
+  color: var(--warn);
 }
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.err.blocked {
+  color: var(--danger);
 }
 @media (max-width: 640px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .plate {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

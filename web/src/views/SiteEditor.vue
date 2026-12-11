@@ -131,7 +131,7 @@ async function save() {
       <div class="well section">
         <div class="section-head">
           <h3>{{ provider?.label }}</h3>
-          <button v-if="!editing" type="button" class="btn ghost small" @click="kind = ''">换一种</button>
+          <button v-if="!editing" type="button" class="btn" @click="kind = ''">换一种</button>
         </div>
         <SchemaForm v-if="provider" :schema="provider.schema" :model="form.options" />
       </div>
@@ -163,15 +163,16 @@ async function save() {
         <ul class="rows">
           <li v-for="p in preview.products" :key="p.key" class="row">
             <label v-if="!editing" class="chip" :class="{ on: picked.has(p.key) }">
-              <input type="checkbox" :checked="picked.has(p.key)" @change="toggle(p.key)" />
-              关注
+              <input type="checkbox" :checked="picked.has(p.key)" :aria-label="`关注 ${p.name}`" @change="toggle(p.key)" />
+              {{ picked.has(p.key) ? '已关注' : '关注' }}
             </label>
+            <i class="led" :class="p.stock" />
             <div class="grow">
               <p class="ellipsis">{{ p.name }}</p>
-              <p class="label ellipsis">{{ p.key }}<template v-if="p.note"> · {{ p.note }}</template></p>
+              <p class="tag ellipsis">{{ p.key }}<template v-if="p.note"> · {{ p.note }}</template></p>
             </div>
-            <span class="num muted">{{ price(p) }}</span>
-            <span class="pill" :class="{ in: p.stock === 'in_stock' }"><i class="dot" />{{ STOCK[p.stock] }}</span>
+            <span class="mono muted small">{{ price(p) }}</span>
+            <span class="stock">{{ STOCK[p.stock] }}</span>
           </li>
         </ul>
       </section>
@@ -179,10 +180,11 @@ async function save() {
 
     <template v-if="kind" #footer>
       <span class="label hint">{{ previewed ? '预览通过，可以保存' : '保存前先预览，确认能读到商品' }}</span>
-      <button class="btn" type="button" :disabled="!!busy" @click="runPreview">
-        <span v-if="busy === 'preview'" class="spin" />{{ busy === 'preview' ? '正在抓取' : '预览' }}
+      <!-- one solid button at a time: preview until the exact settings have been read, then save -->
+      <button class="btn" :class="{ primary: !previewed }" type="button" :disabled="!!busy" @click="runPreview">
+        <span v-if="busy === 'preview'" class="spin" />{{ busy === 'preview' ? '正在读取' : previewed ? '重新预览' : '预览' }}
       </button>
-      <button class="btn primary" type="submit" form="site-form" :disabled="!previewed || !!busy || !form.name.trim()">
+      <button v-if="previewed" class="btn primary" type="submit" form="site-form" :disabled="!!busy || !form.name.trim()">
         <span v-if="busy === 'save'" class="spin" />保存
       </button>
     </template>
@@ -199,7 +201,7 @@ async function save() {
   gap: 4px;
   padding: 16px 18px;
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--radius-ctl);
   background: var(--well);
   text-align: left;
   cursor: pointer;
@@ -207,15 +209,22 @@ async function save() {
     background var(--dur) var(--ease),
     transform var(--dur) var(--ease);
 }
-.choice:hover {
-  background: var(--wash);
+.small {
+  font-size: 12px;
 }
-.choice:active {
-  transform: scale(0.99);
+.stock {
+  min-width: 3em;
+  font-size: 13px;
+  text-align: right;
+}
+.choice:hover {
+  background: var(--well-2);
+}
+.choice b {
+  font-size: 15px;
 }
 .section {
   padding: 16px;
-  border-radius: 20px;
 }
 .section :deep(.input) {
   background: var(--card);

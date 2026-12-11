@@ -50,8 +50,7 @@ function onCancel(e) {
   width: min(760px, calc(100vw - 24px));
 }
 .modal::backdrop {
-  background: rgba(17, 17, 17, 0.32);
-  backdrop-filter: blur(2px);
+  background: rgba(17, 17, 17, 0.4);
 }
 .panel {
   display: flex;
@@ -75,14 +74,14 @@ function onCancel(e) {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
-  padding: 14px 20px;
-  background: var(--well);
+  gap: 20px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--line);
 }
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateY(16px);
   }
 }
 </style>

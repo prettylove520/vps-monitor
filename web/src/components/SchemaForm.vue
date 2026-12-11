@@ -39,18 +39,18 @@ const typeOf = (f) => (/(^|_)(token|key)$/i.test(f.name) && f.kind === 'text' ? 
           </div>
           <button
             type="button"
-            class="btn small"
+            class="btn"
             :disabled="f.prop.maxItems && model[f.name].length >= f.prop.maxItems"
             @click="model[f.name].push(initial(schema, f.items))"
           >
             + 添加一项
           </button>
         </div>
-        <small v-if="f.hint">{{ f.hint }}</small>
+        <small v-if="f.hint && f.hint !== f.label">{{ f.hint }}</small>
       </div>
       <div v-else-if="f.kind === 'bool'" class="field">
         <Toggle v-model="model[f.name]">{{ f.label }}</Toggle>
-        <small v-if="f.hint">{{ f.hint }}</small>
+        <small v-if="f.hint && f.hint !== f.label">{{ f.hint }}</small>
       </div>
       <label v-else-if="f.kind === 'lines'" class="field wide">
         <span>{{ f.label }}<b v-if="f.required" class="req"> *</b></span>
@@ -61,7 +61,7 @@ const typeOf = (f) => (/(^|_)(token|key)$/i.test(f.name) && f.kind === 'text' ? 
           placeholder="每行一个"
           @input="model[f.name] = toLines($event.target.value)"
         />
-        <small v-if="f.hint">{{ f.hint }}</small>
+        <small v-if="f.hint && f.hint !== f.label">{{ f.hint }}</small>
       </label>
       <label v-else class="field" :class="{ wide: !compact && (f.prop.maxLength || 0) !== 8 && f.kind === 'text' && !/field|currency/.test(f.name) }">
         <span>{{ f.label }}<b v-if="f.required" class="req"> *</b></span>
@@ -78,7 +78,7 @@ const typeOf = (f) => (/(^|_)(token|key)$/i.test(f.name) && f.kind === 'text' ? 
           :autocomplete="typeOf(f) === 'password' ? 'off' : undefined"
           spellcheck="false"
         />
-        <small v-if="f.hint && !compact">{{ f.hint }}</small>
+        <small v-if="f.hint && f.hint !== f.label && !compact">{{ f.hint }}</small>
       </label>
     </template>
   </div>
@@ -99,7 +99,7 @@ const typeOf = (f) => (/(^|_)(token|key)$/i.test(f.name) && f.kind === 'text' ? 
   gap: 8px;
   width: 100%;
   padding: 12px;
-  border-radius: 18px;
+  border-radius: var(--radius-ctl);
   background: var(--well);
 }
 .repeat-row :deep(.input) {

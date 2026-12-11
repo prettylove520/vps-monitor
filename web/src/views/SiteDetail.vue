@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { CHANGE, STATUS, STOCK, ago, datetime, price, siteHost } from '../format'
 import { go, route } from '../router'
-import { loadAll, providerOf, state, toast } from '../store'
+import { ask, loadAll, providerOf, state, toast } from '../store'
 import Icon from '../components/Icon.vue'
 import SiteEditor from './SiteEditor.vue'
 import WatchEditor from './WatchEditor.vue'
@@ -22,7 +22,7 @@ onMounted(loadLogs)
 watch(() => site.value?.last_check, loadLogs)
 
 async function remove() {
-  if (!confirm(`删除站点「${site.value.name}」？它的关注规则和补货记录会一起删除，不能恢复。`)) return
+  if (!(await ask(`删除站点「${site.value.name}」？`, '它的关注规则、补货记录和日志会一起删除，不能恢复。'))) return
   try {
     await api(`/sites/${site.value.id}`, { method: 'DELETE' })
     await loadAll()
@@ -36,45 +36,43 @@ async function remove() {
 
 <template>
   <div v-if="!site" class="card empty">
-    <h3>站点不存在</h3>
+    <h2>站点不存在</h2>
     <a class="btn" href="#/sites">返回站点列表</a>
   </div>
   <div v-else>
     <header class="page-head">
       <div>
-        <a class="back label" href="#/sites"><Icon name="back" :size="14" />站点</a>
+        <a class="btn quiet back" href="#/sites"><Icon name="back" :size="14" />站点</a>
         <h1>{{ site.name }}</h1>
-        <p class="muted">
-          {{ providerOf(site.provider)?.label }} · {{ siteHost(site) }} · 每 {{ site.interval }} 秒 ·
-          <span class="pill" :class="site.status"><i class="dot" />{{ site.enabled ? STATUS[site.status] : '已暂停' }}</span>
+        <p class="meta">
+          <span class="tag">{{ providerOf(site.provider)?.label }} · {{ siteHost(site) }} · 每 {{ site.interval }}S</span>
+          <span class="state" :class="site.enabled ? site.status : ''">{{ site.enabled ? STATUS[site.status] : '已暂停' }}</span>
         </p>
       </div>
-      <div class="head-actions">
-        <button class="btn" type="button" @click="editing = true"><Icon name="edit" :size="16" />编辑</button>
-        <button class="btn danger ghost" type="button" @click="remove"><Icon name="trash" :size="16" />删除</button>
+      <div class="actions">
+        <button class="btn" type="button" @click="editing = true">编辑</button>
+        <button class="btn danger" type="button" @click="remove">删除站点</button>
       </div>
     </header>
 
     <div class="layout">
-      <section class="card products" aria-labelledby="p-title">
+      <section class="card" aria-labelledby="p-title">
         <div class="card-head">
-          <h2 id="p-title">商品（{{ site.products.length }}）</h2>
-          <span class="label">上次检查 {{ ago(site.last_check, state.now) }}</span>
+          <h2 id="p-title">商品 <span class="mono muted">{{ site.products.length }}</span></h2>
+          <span class="tag">上次检查 {{ ago(site.last_check, state.now) }}</span>
         </div>
-        <p v-if="site.last_error && site.status !== 'ok'" class="error-box">{{ site.last_error }}</p>
+        <p v-if="site.enabled && site.last_error && site.status !== 'ok'" class="error-box">{{ site.last_error }}</p>
         <p v-if="!site.products.length" class="muted">还没有成功检查过。</p>
         <ul class="rows">
           <li v-for="p in site.products" :key="p.key" class="row">
+            <i class="led" :class="p.stock" />
             <div class="grow">
-              <p class="ellipsis">
-                <a v-if="p.url" :href="p.url" target="_blank" rel="noopener noreferrer">{{ p.name }}</a>
-              </p>
-              <p class="label ellipsis">{{ p.key }}<template v-if="p.note"> · {{ p.note }}</template></p>
+              <a v-if="p.url" class="pname ellipsis" :href="p.url" target="_blank" rel="noopener noreferrer">{{ p.name }}</a>
+              <span v-else class="pname ellipsis">{{ p.name }}</span>
+              <span class="tag ellipsis">{{ p.key }}<template v-if="p.note"> · {{ p.note }}</template></span>
             </div>
-            <span class="num muted">{{ price(p) }}</span>
-            <span class="pill" :class="{ in: p.stock === 'in_stock' }">
-              <i class="dot" />{{ STOCK[p.stock] }}<template v-if="p.quantity"> · {{ p.quantity }}</template>
-            </span>
+            <span class="mono price">{{ price(p) }}</span>
+            <span class="stock" :class="p.stock">{{ STOCK[p.stock] }}<template v-if="p.quantity"> ×{{ p.quantity }}</template></span>
           </li>
         </ul>
       </section>
@@ -83,13 +81,15 @@ async function remove() {
         <section class="card" aria-labelledby="w-title">
           <div class="card-head">
             <h2 id="w-title">关注规则</h2>
-            <button class="btn small" type="button" @click="addingWatch = true"><Icon name="plus" :size="14" />添加</button>
+            <button class="btn" type="button" @click="addingWatch = true">添加关注</button>
           </div>
-          <p v-if="!watches.length" class="muted">没有关注规则时，补货不会提醒。</p>
-          <a v-for="w in watches" :key="w.id" class="row link" href="#/watches">
-            <span class="grow ellipsis">{{ w.name }}</span>
-            <span class="label">{{ w.product_keys.length ? `${w.product_keys.length} 款` : '全部商品' }}</span>
-          </a>
+          <p v-if="!watches.length" class="muted">没有关注规则时，补货只记录、不提醒。</p>
+          <ul class="rows">
+            <li v-for="w in watches" :key="w.id" class="row">
+              <a class="grow ellipsis plain" href="#/watches">{{ w.name }}</a>
+              <span class="tag">{{ w.product_keys.length ? `${w.product_keys.length} 款` : '全部商品' }}</span>
+            </li>
+          </ul>
         </section>
 
         <section class="card" aria-labelledby="e-title">
@@ -97,21 +97,21 @@ async function remove() {
           <p v-if="!events.length" class="muted">暂无变化。</p>
           <ul class="rows">
             <li v-for="e in events" :key="e.id" class="row">
-              <span class="pill" :class="{ in: e.kind === 'restock' }">{{ CHANGE[e.kind] }}</span>
+              <span class="kind" :class="e.kind">{{ CHANGE[e.kind] }}</span>
               <span class="grow ellipsis">{{ e.product.name }}</span>
-              <span class="label num">{{ datetime(e.created) }}</span>
+              <span class="mono tag">{{ datetime(e.created) }}</span>
             </li>
           </ul>
         </section>
 
         <section class="card" aria-labelledby="l-title">
           <h2 id="l-title" class="card-head">日志</h2>
-          <ul class="rows">
-            <li v-for="l in logs" :key="l.id" class="row log">
-              <span class="label num">{{ datetime(l.created) }}</span>
-              <span class="grow" :class="{ warn: l.level === 'warning' }">{{ l.message }}</span>
+          <ol class="log mono">
+            <li v-if="!logs.length" class="muted">暂无日志。</li>
+            <li v-for="l in logs" :key="l.id" :class="{ warn: l.level === 'warning' }">
+              <time>{{ datetime(l.created) }}</time><span>{{ l.message }}</span>
             </li>
-          </ul>
+          </ol>
         </section>
       </div>
     </div>
@@ -123,15 +123,13 @@ async function remove() {
 
 <style scoped>
 .back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 6px;
-  text-decoration: none;
+  margin-bottom: 4px;
 }
-.head-actions {
+.meta {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
 }
 .layout {
   display: grid;
@@ -139,25 +137,79 @@ async function remove() {
   gap: var(--gap);
   align-items: start;
 }
-.products a {
+.grow {
+  display: grid;
+}
+.pname {
+  display: block;
+  font-weight: 500;
   text-decoration: none;
 }
-.products a:hover {
+a.pname:hover,
+.plain:hover {
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.link {
+.plain {
   text-decoration: none;
+}
+.price {
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.stock {
+  min-width: 4em;
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.stock.in_stock {
+  color: var(--ink);
+  font-weight: 600;
+}
+.kind {
+  min-width: 4.5em;
+  font-size: 13px;
+  font-weight: 500;
+}
+.kind.soldout,
+.kind.removed {
+  color: var(--ink-2);
 }
 .log {
-  align-items: flex-start;
-  font-size: 13px;
+  display: grid;
+  gap: 6px;
+  max-height: 360px;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  border-radius: var(--radius-ctl);
+  background: var(--well);
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.5;
 }
-.log .warn {
+.log li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+}
+.log time {
+  color: var(--ink-2);
+}
+.log .warn span {
   color: var(--warn);
 }
 @media (max-width: 1000px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .price {
+    display: none;
   }
 }
 </style>
