@@ -5,6 +5,7 @@ import asyncio
 import getpass
 import json
 import logging
+import os
 import sys
 
 from . import __version__
@@ -12,6 +13,9 @@ from .config import Settings
 
 
 def main(argv: list[str] | None = None) -> int:
+    # The database, secret.key and backups hold credentials. systemd sets UMask=0077 for the service, but commands
+    # run by hand or by the install script (runuser) inherit 022 and would create world-readable files.
+    os.umask(0o077)
     parser = argparse.ArgumentParser(prog="vpswatch", description="VPS 补货监控")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="启动网页和后台监控")

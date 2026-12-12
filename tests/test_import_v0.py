@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import secrets
 import sqlite3
 from decimal import Decimal
@@ -163,3 +164,15 @@ def test_cli_and_bad_inputs(tmp_path, monkeypatch, capsys):
     from vpswatch.services import open_repository
 
     assert open_repository(Settings(data_dir=tmp_path / "v1")).list_sites() == []  # nothing half-imported
+
+
+@pytest.mark.skipif(os.name != "posix", reason="file modes")
+def test_cli_creates_private_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("VPSWATCH_DATA", str(tmp_path / "v1"))
+    old = os.umask(0o022)  # what runuser and an interactive shell give
+    try:
+        assert main(["import-v0", str(make_v0(tmp_path))]) == 0
+    finally:
+        os.umask(old)
+    for name in ("vpswatch.db", "secret.key"):
+        assert (tmp_path / "v1" / name).stat().st_mode & 0o077 == 0, name
