@@ -106,6 +106,12 @@ onMounted(async () => {
     </aside>
     <main class="main">
       <component :is="view" :key="route.page + (route.id || '')" />
+      <footer class="main-foot">
+        <span class="live" :class="{ on: state.live }">
+          <i />{{ state.live ? '实时连接' : '重连中…' }}<span class="mono ver">v{{ state.version }}</span>
+        </span>
+        <button class="btn quiet" type="button" @click="logout">退出登录</button>
+      </footer>
     </main>
     <Modal v-if="state.asking" :title="state.asking.title" @close="answer(false)">
       <p class="muted">{{ state.asking.message }}</p>
@@ -200,6 +206,10 @@ onMounted(async () => {
   font-size: 11px;
   line-height: 20px;
   text-align: center;
+}
+/* phones: the sidebar becomes a tab bar, so its foot moves to the end of the page */
+.main-foot {
+  display: none;
 }
 .side-foot {
   display: grid;
@@ -301,7 +311,7 @@ onMounted(async () => {
     gap: 2px;
     height: 56px;
     padding: 0;
-    font-size: 11px;
+    font-size: 12px;
   }
   .nav a::before {
     left: 30%;
@@ -323,6 +333,20 @@ onMounted(async () => {
   }
   .main {
     padding: 24px 16px 96px;
+  }
+  .main-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 32px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .main-foot .btn {
+    min-height: 44px; /* finger-sized */
   }
   .toasts {
     right: 12px;
