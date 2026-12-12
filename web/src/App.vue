@@ -98,11 +98,10 @@ onMounted(async () => {
         </a>
       </nav>
       <div class="side-foot">
-        <span class="live tag" :class="{ on: state.live }" role="status">
-          <i />{{ state.live ? '实时' : '重连中' }}
+        <span class="live" :class="{ on: state.live }" role="status">
+          <i />{{ state.live ? '实时连接' : '重连中…' }}<span class="mono ver">v{{ state.version }}</span>
         </span>
         <button class="btn quiet" type="button" @click="logout">退出登录</button>
-        <span class="mono label">v{{ state.version }}</span>
       </div>
     </aside>
     <main class="main">
@@ -143,7 +142,7 @@ onMounted(async () => {
   flex-direction: column;
   gap: 32px;
   height: 100dvh;
-  padding: 28px 16px 24px 24px;
+  padding: 28px 16px 20px 24px;
 }
 .brand {
   display: flex;
@@ -204,15 +203,22 @@ onMounted(async () => {
 }
 .side-foot {
   display: grid;
-  gap: 6px;
+  gap: 2px;
   justify-items: start;
   margin-top: auto;
-  padding-left: 12px;
+  padding: 16px 0 0 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-2);
 }
 .live {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+.ver {
+  margin-left: 4px;
+  color: var(--ink-2);
 }
 .live i {
   width: 7px;
@@ -224,9 +230,11 @@ onMounted(async () => {
   background: var(--accent);
 }
 .main {
+  justify-self: center;
+  width: 100%;
   min-width: 0;
-  max-width: 1360px;
-  padding: 32px 32px 48px 8px;
+  max-width: 1520px; /* wide screens: centred in the space right of the sidebar, never left-hugging */
+  padding: 32px 40px 48px 16px;
 }
 .toasts {
   position: fixed;

@@ -35,16 +35,18 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e0e10;
-    --card: #1a1a1d;
-    --well: #232327;
+    --bg: #0d0d0f;
+    --card: #19191c;
+    --well: #222226;
     --well-2: #2a2a2f;
     --ink: #f2f2f3;
-    --ink-2: #a2a4aa;
+    --ink-2: #a9abb1; /* 7.4:1 on the card */
     --ink-3: #6c6e74;
-    --line: rgba(255, 255, 255, 0.08);
+    --line: rgba(255, 255, 255, 0.09);
     --accent-ink: #7fdc6a;
-    --dark: #000000;
+    --dark: #121215; /* the rack: a shade below the cards, edged by a line, never pure black */
+    --warn: #ff8a4c; /* 6.4:1 on the card */
+    --danger: #ff6b6b; /* 5.6:1 on the card */
     --solid: #f2f2f3;
     --on-solid: #111111;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -115,8 +117,8 @@ textarea {
 }
 /* Engraved data label: monospace, small, spaced. */
 .tag {
-  font: 500 11px/1.4 var(--mono);
-  letter-spacing: 0.12em;
+  font: 500 12px/1.4 var(--mono);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
@@ -459,9 +461,12 @@ legend {
   gap: 16px;
   margin-bottom: 24px;
 }
-.page-head .tag {
-  display: block;
-  margin-bottom: 8px;
+.page-head h1 .count {
+  margin-left: 10px;
+  color: var(--ink-2);
+  font: 500 0.6em var(--mono);
+  letter-spacing: 0;
+  vertical-align: 0.15em;
 }
 .page-head p {
   max-width: 62ch;

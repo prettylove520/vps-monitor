@@ -48,8 +48,7 @@ async function remove(w) {
   <div>
     <header class="page-head">
       <div>
-        <span class="tag">关注 · {{ state.watches.length }}</span>
-        <h1>关注规则</h1>
+        <h1>关注规则<span v-if="state.watches.length" class="count">{{ state.watches.length }}</span></h1>
         <p class="muted">商品从「不满足」变成「有货且满足规则」时提醒一次。改了规则会重新判断。</p>
       </div>
       <button class="btn primary" type="button" :disabled="!state.sites.length" @click="editing = {}">
