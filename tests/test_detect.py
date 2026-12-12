@@ -279,3 +279,12 @@ async def test_cards_told_apart_only_by_an_attribute():
     assert found["options"]["item_selector"] == 'div[wire\\:click^="selectPackage"]'
     assert found["options"]["out_stock_text"] == "Ausverkauft"
     valid(found)
+
+
+async def test_nothing_sold_out_now_still_fills_the_sold_out_text():
+    page = bero_page(set()).replace("<html>", '<html lang="de">')
+    async with fetcher({"/shop": (200, "text/html", page)}) as f:
+        found = await detect("https://shop.example.com/shop", f)
+    assert found["options"]["out_stock_text"] == "Ausverkauft"
+    assert "Ausverkauft" in found["hint"]
+    valid(found)
