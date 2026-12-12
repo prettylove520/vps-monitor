@@ -69,3 +69,22 @@ async def test_network_errors_are_transient():
     async with fetcher(handler) as f:
         with pytest.raises(TransientError):
             await f.get("https://shop.example.com/")
+
+
+@pytest.mark.parametrize(
+    "response,words",
+    [
+        (httpx.Response(403, html="<title>Just a moment...</title>"), "人机验证"),
+        (httpx.Response(403, headers={"cf-mitigated": "challenge"}, text=""), "人机验证"),
+        (httpx.Response(503, html="<title>Just a moment...</title>"), "人机验证"),
+        (httpx.Response(403, html="<title>Access Denied</title>"), "按 IP 拦截"),
+        (httpx.Response(403), "按 IP 拦截"),
+    ],
+)
+async def test_blocked_messages_say_why(response, words):
+    def handler(request):
+        return response
+
+    async with Fetcher(transport=httpx.MockTransport(handler), check_public=False) as f:
+        with pytest.raises(Blocked, match=words):
+            await f.get("https://shop.example.com/")

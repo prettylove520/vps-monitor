@@ -127,14 +127,31 @@ def is_challenge(text: str) -> bool:
     return any(m in title for m in CHALLENGE_MARKERS) or "cf-chl-" in text[:50000]
 
 
+CHALLENGE = "网站开了人机验证（如 Cloudflare「Just a moment」），只放行真实浏览器，程序读不到；换出口 IP 一般也过不去"
+IP_BLOCKED = "网站拒绝访问（HTTP {status}），可能按 IP 拦截了服务器所在机房；可以给这个站点配一个家庭宽带出口代理再试"
+
+
+def challenged(headers: httpx.Headers, text: str) -> bool:
+    """A browser check page, as opposed to a plain refusal ("Access denied" is a refusal, usually by IP)."""
+    if headers.get("cf-mitigated", "").casefold() == "challenge":
+        return True
+    match = _TITLE.search(text[:20000])
+    title = match.group(1).strip().casefold() if match else ""
+    if "access denied" in title:
+        return False
+    return is_challenge(text)
+
+
 def classify(status: int, headers: httpx.Headers, text: str) -> None:
     if status in (401, 403):
-        raise Blocked(f"访问被拒绝（HTTP {status}）")
+        if challenged(headers, text):
+            raise Blocked(f"{CHALLENGE}（HTTP {status}）")
+        raise Blocked(IP_BLOCKED.format(status=status))
     if status == 429:
         raise RateLimited("请求过于频繁（HTTP 429）", retry_after(headers.get("retry-after")))
     if status >= 500:
-        if is_challenge(text):
-            raise Blocked(f"网站要求人机验证（HTTP {status}）")
+        if challenged(headers, text):
+            raise Blocked(f"{CHALLENGE}（HTTP {status}）")
         if headers.get("retry-after"):
             raise RateLimited(f"网站暂时不可用（HTTP {status}）", retry_after(headers.get("retry-after")))
         raise TransientError(f"网站返回 HTTP {status}")
@@ -143,7 +160,7 @@ def classify(status: int, headers: httpx.Headers, text: str) -> None:
     if status != 200:
         raise TransientError(f"网站返回 HTTP {status}")
     if "html" in headers.get("content-type", "") and is_challenge(text):
-        raise Blocked("网站要求人机验证")
+        raise Blocked(CHALLENGE)
 
 
 class Fetcher:
