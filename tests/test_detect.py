@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from vpswatch import providers
+from vpswatch.engine.engine import preview
 from vpswatch.errors import ConfigError
 from vpswatch.fetch import Fetcher
 from vpswatch.providers.detect import detect
@@ -230,3 +231,51 @@ async def test_discovery_is_bounded():
     async with fetcher(pages) as f:
         await detect("https://shop.example.com/", f)
     assert len(f.seen) <= 1 + 6 + 8  # the page, its scripts, the candidates
+
+
+BERO = """<html><body><div wire:id="x"><div class="d-flex flex-wrap">
+{cards}</div></div></body></html>"""
+BERO_CARD = """<div class="m-3" wire:click="selectPackage({n})">{sold}
+<div class="text-white box"><h4 class="color-orange text-center fw-bold">{name}</h4>
+<div><span class="me-2">RAM:</span><span class="ms-auto">{ram} GB</span></div>
+<div><h5 class="m-0 text-center">{price} €</h5><small>INKL. MWST.</small></div></div></div>"""
+
+
+def bero_page(sold_out: set[int]) -> str:
+    cards = "".join(
+        BERO_CARD.format(
+            n=40 + i, name=name, ram=6 * (i + 1), price=f"{5.9 * (i + 1):.2f}".replace(".", ","),
+            sold='<h4 class="text-center color-orange">Ausverkauft</h4>' if 40 + i in sold_out else "",
+        )
+        for i, name in enumerate(["Basic", "Advanced", "Power", "Beast"])
+    )  # fmt: skip
+    return BERO.format(cards=cards)
+
+
+async def test_cards_without_a_class_and_a_sold_out_banner():
+    """Livewire shop: cards are told apart only by wire:click="selectPackage(40)"; the banner is not the name."""
+    pages = {"/shop": (200, "text/html", bero_page({40, 41, 42, 43}))}
+    async with fetcher(pages) as f:
+        found = await detect("https://shop.example.com/shop", f)
+    options = found["options"]
+    assert found["provider"] == "html"
+    assert options["item_selector"] == "div.m-3"  # the wrapper, which holds the banner, not the inner box
+    assert options["name_selector"] == "h4.fw-bold"
+    assert options["price_selector"] == "h5.m-0"
+    assert options["out_stock_text"] == "Ausverkauft"
+    assert options["currency"] == "EUR"
+    valid(found)
+    # the guessed settings read back the four packages, all sold out
+    products = await preview(found["provider"], found["options"], "", lambda proxy: fetcher(pages))
+    assert [(p.name, p.stock.value) for p in products] == [
+        ("Basic", "out_of_stock"), ("Advanced", "out_of_stock"), ("Power", "out_of_stock"), ("Beast", "out_of_stock"),
+    ]  # fmt: skip
+
+
+async def test_cards_told_apart_only_by_an_attribute():
+    page = bero_page({41}).replace(' class="m-3"', "")
+    async with fetcher({"/shop": (200, "text/html", page)}) as f:
+        found = await detect("https://shop.example.com/shop", f)
+    assert found["options"]["item_selector"] == 'div[wire\\:click^="selectPackage"]'
+    assert found["options"]["out_stock_text"] == "Ausverkauft"
+    valid(found)

@@ -31,7 +31,8 @@ WHMCS_PATHS = ("cart.php", "clientarea.php", "submitticket.php", "knowledgebase.
 WHMCS_MARKERS = ("powered by whmcs", "whmcs", "templates/orderforms", "rp=/store", "rp=/login", "clientarea.php")
 GROUP_LINK = re.compile(r"cart\.php\?(?:[^\"'#]*?&(?:amp;)?)?gid=(\d+)")
 PRICE = re.compile(
-    r"(?:[$€£¥￥]|\b(?:USD|EUR|CNY|RMB|HKD|GBP|JPY)\b)\s?\d|\d+(?:[.,]\d{1,2})?\s?(?:元|USD|EUR|CNY|HKD)"
+    r"(?:[$€£¥￥]|\b(?:USD|EUR|CNY|RMB|HKD|GBP|JPY)\b)\s?\d"
+    r"|\d+(?:[.,]\d{1,2})?\s?(?:[$€£¥￥元]|USD|EUR|CNY|HKD)"
 )
 CURRENCY = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "CNY", "￥": "CNY", "元": "CNY"}
 NAME_KEYS = ("name", "title", "product_name", "productName", "label")
@@ -388,30 +389,87 @@ def guess_json(page: Response) -> dict[str, Any]:
 
 
 # plain HTML -----------------------------------------------------------------------------------------------
-def selector(tag: Tag) -> str:
+SKIP_ATTRS = {"class", "id", "style", "href", "src", "alt", "title", "role", "type", "name", "value", "target", "rel"}
+HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+
+
+def selectors(tag: Tag) -> list[str]:
+    """Selectors that could pick every card of a list: a class, or an attribute whose value only differs by number
+    (wire:click="selectPackage(40)", data-plan="plan-3"), for cards that have no class of their own."""
+    found = []
     classes = [c for c in tag.get("class", []) if re.fullmatch(r"[A-Za-z_][\w-]*", c)]
-    return f"{tag.name}.{classes[0]}" if classes else ""
+    if classes:
+        found.append(f"{tag.name}.{classes[0]}")
+    for attr, value in tag.attrs.items():
+        if attr in SKIP_ATTRS or not isinstance(value, str):
+            continue
+        match = re.fullmatch(r"([A-Za-z][A-Za-z_.:-]{2,40}?)[(_-]?\d+\)?", value)
+        if match and re.fullmatch(r"[A-Za-z@:_.-]+", attr):
+            found.append(f'{tag.name}[{attr.replace(":", chr(92) + ":")}^="{match.group(1)}"]')
+    return found
 
 
-def name_of(card: Tag) -> Tag | None:
-    """The element inside a card that names the product: a heading, else a name/title class, else bold text."""
-    return (
-        card.find(["h1", "h2", "h3", "h4", "h5", "h6"])
-        or card.find(class_=re.compile(r"name|title", re.I))
-        or card.find(["strong", "b"])
+def pinpoint(card: Tag, target: Tag) -> str:
+    """A selector that, searched inside the card, finds `target` first: tag + one or two of its classes."""
+    classes = [c for c in target.get("class", []) if re.fullmatch(r"[A-Za-z_][\w-]*", c)]
+    options = [f"{target.name}.{c}" for c in classes]
+    options += [f"{target.name}.{a}.{b}" for n, a in enumerate(classes) for b in classes[n + 1 :]]
+    options.append(target.name)  # most descriptive first, the bare tag last
+    for css in options:
+        hit = card.select_one(css)
+        if hit is target:
+            return css
+    return ""
+
+
+def is_stock_word(text: str) -> bool:
+    folded = text.strip().casefold()
+    return folded in ("in stock", "available", "verfügbar", "有货", "sold out") or any(
+        w == folded for w in OUT_OF_STOCK
     )
 
 
+def name_of(card: Tag) -> Tag | None:
+    """The element inside a card that names the product: a heading, else a name/title class, else bold text.
+    A sold-out banner ("Ausverkauft") laid over the card is not the name."""
+    for found in (
+        card.find_all(HEADINGS),
+        card.find_all(class_=re.compile(r"name|title", re.I)),
+        card.find_all(["strong", "b"]),
+    ):
+        for tag in found:
+            text = tag.get_text(" ", strip=True)
+            if text and not is_stock_word(text) and not PRICE.search(text) and len(text) <= 100:
+                return tag
+    return None
+
+
+def price_of(card: Tag) -> Tag | None:
+    """The smallest element holding a price, preferring one whose class says price."""
+    named = card.find(class_=re.compile(r"price|amount|cost|preis", re.I))
+    if named is not None and PRICE.search(named.get_text(" ", strip=True)):
+        return named
+    holders = [t for t in card.find_all(True) if PRICE.search(t.get_text(" ", strip=True))]
+    return min(holders, key=lambda t: len(t.get_text(strip=True)), default=None)
+
+
 def guess_html(page: Response) -> dict[str, Any] | None:
-    """Find a class that repeats on several elements which each hold a price: that is the product card."""
+    """Find a selector that repeats on several elements which each hold a name and a price: the product cards."""
     soup = visible_soup(page.text)
+    page_text = soup.get_text(" ", strip=True)
+    lowered = page_text.casefold()
+    sold = next((w for w in OUT_OF_STOCK if w in lowered), "")
     counts: Counter[str] = Counter()
-    for tag in soup.find_all(class_=True):
-        sel = selector(tag)
+    for tag in soup.find_all(True):
         text = tag.get_text(" ", strip=True)
-        if sel and len(text) < 1500 and PRICE.search(text) and name_of(tag) is not None:
-            counts[sel] += 1
+        if len(text) < 1500 and PRICE.search(text) and name_of(tag) is not None:
+            for sel in selectors(tag):
+                counts[sel] += 1
     cards = [(sel, n) for sel, n in counts.items() if 2 <= n <= 200]
+    # a sold-out label belongs to its card: when the page shows one, the cards must contain it
+    if sold:
+        labelled = [c for c in cards if any(sold in t.get_text(" ", strip=True).casefold() for t in soup.select(c[0]))]
+        cards = labelled or cards
     if not cards:
         return None
 
@@ -419,26 +477,29 @@ def guess_html(page: Response) -> dict[str, Any] | None:
     def size(sel: str) -> int:
         return sum(len(t.get_text(strip=True)) for t in soup.select(sel)) // max(1, len(soup.select(sel)))
 
-    item_sel = min(cards, key=lambda c: (-min(c[1], 50), size(c[0])))[0]
+    best = min(cards, key=lambda c: (-min(c[1], 50), size(c[0])))
+    item_sel = best[0]
+    # a wrapper that holds exactly one of these cards is the real card: labels such as a sold-out banner sit in the
+    # wrapper next to the box, not inside it
+    for sel, n in cards:
+        if n == best[1] and sel != item_sel:
+            outer = {id(t) for t in soup.select(sel)}
+            if all(outer & {id(a) for a in t.parents} for t in soup.select(item_sel)):
+                item_sel = sel
     first = soup.select(item_sel)
     card = first[0]
-    name_tag = name_of(card)
-    price_tag = card.find(class_=re.compile(r"price|amount|cost", re.I))
     options: dict[str, Any] = {"url": page.url, "item_selector": item_sel}
-    if name_tag is not None:
-        options["name_selector"] = selector(name_tag) or name_tag.name
-    if price_tag is not None and selector(price_tag):
-        options["price_selector"] = selector(price_tag)
-    text = soup.get_text(" ", strip=True)
+    if (name_tag := name_of(card)) is not None:
+        options["name_selector"] = pinpoint(card, name_tag) or name_tag.name
+    if (price_tag := price_of(card)) is not None and (price_sel := pinpoint(card, price_tag)):
+        options["price_selector"] = price_sel
     for symbol, code in CURRENCY.items():
-        if symbol in text:
+        if symbol in page_text:
             options["currency"] = code
             break
-    lowered = text.casefold()
-    sold = next((w for w in OUT_OF_STOCK if w in lowered), "")
     if sold:
         start = lowered.index(sold)
-        options["out_stock_text"] = text[start : start + len(sold)]
+        options["out_stock_text"] = page_text[start : start + len(sold)]
     reasons = [f"商品写在网页源代码里：{len(first)} 个「{item_sel}」，每个都带价格"]
     hint = "选择器是自动猜的，请预览核对商品名和价格。"
     if not sold:
