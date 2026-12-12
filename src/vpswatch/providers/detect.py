@@ -44,10 +44,47 @@ def result(provider: str, options: dict[str, Any], confidence: str, reasons: lis
     return {"provider": provider, "options": options, "confidence": confidence, "reasons": reasons, "hint": hint}
 
 
+GENERIC_TITLES = (
+    "shopping cart", "cart", "store", "shop", "order", "order now", "products", "client area", "clientarea",
+    "portal", "home", "homepage", "billing", "login", "configure", "checkout", "welcome", "购物车", "商店", "订购",
+    "产品", "客户中心", "用户中心", "首页", "登录", "結帳", "購物車",
+)  # fmt: skip
+TITLE_SPLIT = re.compile(r"\s+[-|–—·:]\s+|\s*[|｜]\s*")
+PRODUCT_TITLE = (
+    ".product-info .product-title", "#productConfigurationForm .product-title", ".product-title",
+    ".summary-container .product-name", ".order-summary .product-name", "#producttotal .product-name",
+    ".product-name", ".product-info h3", ".product-info strong",
+)  # fmt: skip
+
+
 async def detect(url: str, fetcher: Fetcher) -> dict[str, Any]:
     out = await _detect(url, fetcher)
-    out["name"] = (urlsplit(url).hostname or "").removeprefix("www.")[:60]
+    out["name"] = out.pop("site_name", "") or (urlsplit(url).hostname or "").removeprefix("www.")[:60]
     return out
+
+
+def site_name(html: str) -> str:
+    """The shop's own name: og:site_name, else the part of <title> that is not "Shopping Cart" or the like."""
+    soup = BeautifulSoup(html[:200_000], "html.parser")
+    meta = soup.find("meta", attrs={"property": "og:site_name"}) or soup.find(
+        "meta", attrs={"name": "application-name"}
+    )
+    if meta and meta.get("content", "").strip():
+        return meta["content"].strip()[:60]
+    title = soup.title.get_text(" ", strip=True) if soup.title else ""
+    parts = [p.strip() for p in TITLE_SPLIT.split(title) if p.strip()]
+    useful = [p for p in parts if p.casefold() not in GENERIC_TITLES and len(p) <= 60]
+    return useful[-1] if useful else ""
+
+
+def product_title(html: str) -> str:
+    """Product name on WHMCS's configure-product page (standard and common third-party order forms)."""
+    soup = visible_soup(html)
+    for css in PRODUCT_TITLE:
+        node = soup.select_one(css)
+        if node and (text := node.get_text(" ", strip=True)) and len(text) <= 100:
+            return text
+    return ""
 
 
 async def _detect(url: str, fetcher: Fetcher) -> dict[str, Any]:
@@ -71,6 +108,12 @@ async def _detect(url: str, fetcher: Fetcher) -> dict[str, Any]:
         return result("whmcs", options, "medium", reasons, hint)
     if is_json(page):
         return guess_json(page)
+    out = await _guess_page(page, parts, pid, fetcher)
+    out["site_name"] = site_name(page.text)
+    return out
+
+
+async def _guess_page(page: Response, parts: Any, pid: str, fetcher: Fetcher) -> dict[str, Any]:
     lowered = page.text.casefold()
     whmcs_reasons = whmcs_signs(parts.path, parts.query, page.url, lowered)
     if whmcs_reasons:
@@ -127,14 +170,26 @@ def found_groups(text: str) -> list[int]:
 async def guess_whmcs(page: Response, fetcher: Fetcher, reasons: list[str], pid: int = 0) -> dict[str, Any]:
     base = whmcs_base(page)
     notes = list(reasons)
-    if pid:  # an order link was pasted: watch exactly that product
-        options = {"base_url": base, "products": [{"pid": pid, "name": ""}], "groups": []}
-        notes.append(f"网址是下单链接，监控商品 pid {pid}")
+    if pid:  # an order link was pasted: watch exactly that product, named as the shop names it
+        name = product_title(page.text)
+        if not name:  # sold out pages carry no title: look the pid up on the store front
+            try:
+                name = dict(group_products((await fetcher.get(urljoin(base, "cart.php"))).text)).get(pid, "")
+            except (FetchError, ParseError):
+                name = ""
+        options = {"base_url": base, "products": [{"pid": pid, "name": name}], "groups": []}
+        notes.append(f"网址是下单链接，监控「{name}」（pid {pid}）" if name else f"网址是下单链接，监控商品 pid {pid}")
         return result("whmcs", options, "high", notes, "想多监控几款，在下面继续加 pid 或商品组。")
     query = parse_qs(urlsplit(page.url).query)
-    groups = [int(g) for g in query.get("gid", []) if g.isdigit()][:1] or found_groups(page.text)
+    gid = next((int(g) for g in query.get("gid", []) if g.isdigit()), 0)
     items = group_products(page.text)
-    if not groups and not items:
+    if items:  # a product list is on screen: fill the table with every machine and its name
+        options = {"base_url": base, "products": [{"pid": p, "name": n} for p, n in items[:MAX_PIDS]], "groups": []}
+        notes.append(f"找到 {len(items)} 款机器，已按商家写的名称填好")
+        hint = "删掉不想监控的行即可。" + (f"想让以后新上架的机器也自动加入，可以改填商品组 gid {gid}。" if gid else "")
+        return result("whmcs", options, "high", notes, hint)
+    groups = [gid] if gid else found_groups(page.text)
+    if not groups:
         try:  # the store front lists the groups
             cart = await fetcher.get(urljoin(base, "cart.php"))
         except (FetchError, ParseError):
@@ -146,7 +201,7 @@ async def guess_whmcs(page: Response, fetcher: Fetcher, reasons: list[str], pid:
     if groups:
         options["groups"] = groups
         notes.append(f"找到 {len(groups)} 个商品组，检查时会自动列出组里的全部商品")
-        hint = "可以删掉不想监控的商品组，或改成只填几个 pid。"
+        hint = "预览会列出每台机器的名称。想把机器逐个填进表格，就贴某个分类页（网址带 cart.php?gid=）重新识别。"
     elif items:
         options["products"] = [{"pid": pid, "name": name} for pid, name in items[:MAX_PIDS]]
         notes.append(f"找到 {len(items)} 个下单链接")

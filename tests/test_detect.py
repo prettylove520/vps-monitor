@@ -41,21 +41,29 @@ async def test_whmcs_store_front_lists_groups():
     valid(found)
 
 
-async def test_whmcs_group_page_uses_that_group():
-    page = '<div><h3>HK Lite</h3><a href="cart.php?a=add&amp;pid=11">Order</a></div><a href="cart.php?gid=2">x</a>'
+async def test_whmcs_group_page_fills_every_machine_with_its_name():
+    page = """<title>Hong Kong - Shopping Cart - Example Host</title>
+      <div><h3>HK Lite</h3><a href="cart.php?a=add&amp;pid=11">Order</a></div>
+      <div><h3>HK Pro</h3><a href="cart.php?a=add&amp;pid=12">Order</a></div><a href="cart.php?gid=2">x</a>"""
     async with fetcher({"/cart.php?gid=5": (200, "text/html", page)}) as f:
         found = await detect("https://shop.example.com/cart.php?gid=5", f)
-    assert found["options"]["groups"] == [5]
+    assert found["options"]["products"] == [{"pid": 11, "name": "HK Lite"}, {"pid": 12, "name": "HK Pro"}]
+    assert found["options"]["groups"] == []
+    assert "gid 5" in found["hint"]
     assert found["options"]["base_url"] == "https://shop.example.com/"
+    assert found["name"] == "Example Host"
     assert f.seen == ["/cart.php?gid=5"]  # no extra request when the page already answers
     valid(found)
 
 
-async def test_whmcs_order_link_watches_that_pid():
-    async with fetcher({"/store/cart.php?a=add&pid=42": (200, "text/html", "<form id='frmConfigureProduct'>")}) as f:
+async def test_whmcs_order_link_watches_that_pid_by_name():
+    configure = """<meta property="og:site_name" content="Example Host">
+      <form id="frmConfigureProduct"><div class="product-info"><p class="product-title">Tokyo KVM 2G</p></div></form>"""
+    async with fetcher({"/store/cart.php?a=add&pid=42": (200, "text/html", configure)}) as f:
         found = await detect("https://shop.example.com/store/cart.php?a=add&pid=42", f)
     assert found["provider"] == "whmcs"
-    assert found["options"]["products"] == [{"pid": 42, "name": ""}]
+    assert found["options"]["products"] == [{"pid": 42, "name": "Tokyo KVM 2G"}]
+    assert found["name"] == "Example Host"
     assert found["options"]["base_url"] == "https://shop.example.com/store/"
     valid(found)
 
@@ -140,3 +148,26 @@ async def test_whmcs_address_still_recognised_when_the_shop_blocks_us():
     assert found["options"]["products"] == [{"pid": 7, "name": ""}]
     assert "403" in found["reasons"][1]
     valid(found)
+
+
+async def test_sold_out_order_link_takes_the_name_from_the_store_front():
+    sold = "<p>Out of Stock</p><footer>Powered by WHMCS</footer>"
+    store = '<div><h4>LAX Mini</h4><a href="cart.php?a=add&amp;pid=3">Order</a></div>'
+    pages = {"/cart.php?a=add&pid=3": (200, "text/html", sold), "/cart.php": (200, "text/html", store)}
+    async with fetcher(pages) as f:
+        found = await detect("https://shop.example.com/cart.php?a=add&pid=3", f)
+    assert found["options"]["products"] == [{"pid": 3, "name": "LAX Mini"}]
+
+
+@pytest.mark.parametrize(
+    "title,name",
+    [
+        ("Shopping Cart - RackNerd LLC", "RackNerd LLC"),
+        ("购物车 | 某某云", "某某云"),
+        ("Client Area", ""),
+    ],
+)
+def test_site_name_skips_generic_title_parts(title, name):
+    from vpswatch.providers.detect import site_name
+
+    assert site_name(f"<html><head><title>{title}</title></head></html>") == name
