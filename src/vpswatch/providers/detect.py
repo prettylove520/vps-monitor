@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 from bs4 import BeautifulSoup, Tag
 from httpx import Headers
 
-from ..errors import FetchError, ParseError
+from ..errors import Blocked, FetchError, ParseError
 from ..fetch import Fetcher, Response, check_url
 from .util import visible_soup
 from .whmcs import ADD_LINK, MAX_PIDS, OUT_OF_STOCK, group_products
@@ -102,9 +102,11 @@ async def _detect(url: str, fetcher: Fetcher) -> dict[str, Any]:
         if gid.isdigit():
             options["groups"] = [int(gid)]
         reasons = ["网址是 WHMCS 的页面", f"但这次没打开页面：{error}"]
-        hint = "网站拦了服务器或暂时打不开：可以在下面填出口代理再预览。" + (
-            "" if pid.isdigit() or gid.isdigit() else "还需要填商品 pid 或商品组 gid。"
-        )
+        hint = (
+            "这个网站开了人机验证，监控大概率读不到，建议换一个商家或找它不经过验证的库存接口。"
+            if isinstance(error, Blocked) and "人机验证" in str(error)
+            else "网站拦了服务器或暂时打不开：可以在下面填出口代理再预览。"
+        ) + ("" if pid.isdigit() or gid.isdigit() else "还需要填商品 pid 或商品组 gid。")
         return result("whmcs", options, "medium", reasons, hint)
     if is_json(page):
         return guess_json(page)

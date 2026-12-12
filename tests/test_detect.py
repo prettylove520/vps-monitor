@@ -171,3 +171,11 @@ def test_site_name_skips_generic_title_parts(title, name):
     from vpswatch.providers.detect import site_name
 
     assert site_name(f"<html><head><title>{title}</title></head></html>") == name
+
+
+async def test_whmcs_address_behind_a_browser_check_says_so():
+    page = (403, "text/html", "<title>Just a moment...</title>")
+    async with fetcher({"/cart.php?a=add&pid=7": page}) as f:
+        found = await detect("https://shop.example.com/cart.php?a=add&pid=7", f)
+    assert "人机验证" in found["reasons"][1]
+    assert "换一个商家" in found["hint"]
