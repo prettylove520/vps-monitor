@@ -179,3 +179,54 @@ async def test_whmcs_address_behind_a_browser_check_says_so():
         found = await detect("https://shop.example.com/cart.php?a=add&pid=7", f)
     assert "人机验证" in found["reasons"][1]
     assert "换一个商家" in found["hint"]
+
+
+SPA = '<html><body><div id="app"></div><script type="module" src="/assets/app-1a2b.js"></script></body></html>'
+PRODUCTS = json.dumps({"data": {"items": [{"id": 1, "name": "HK Lite", "stock": 0, "price": "29.00"},
+                                           {"id": 2, "name": "LAX Mini", "stock": 5, "price": "19.00"}]}})  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr("vpswatch.providers.detect.CANDIDATE_GAP", 0)
+
+
+async def test_javascript_page_finds_its_product_api():
+    bundle = 'const a=axios.create({baseURL:"https://api.example.com"});a.get("/api/user/login");a.get("/api/product/stock-list")'
+    pages = {
+        "/": (200, "text/html", SPA),
+        "/assets/app-1a2b.js": (200, "text/javascript", bundle),
+        "/api/product/stock-list": (200, "application/json", PRODUCTS),  # the mock answers any host by path
+    }
+    async with fetcher(pages) as f:
+        found = await detect("https://shop.example.com/", f)
+    assert found["provider"] == "jsonapi"
+    assert found["options"]["url"] == "https://api.example.com/api/product/stock-list"
+    assert found["options"]["items_path"] == "data.items"
+    assert found["options"]["stock_field"] == "stock"
+    assert found["options"]["page_url"] == "https://shop.example.com/"
+    assert "/api/product/stock-list" in found["reasons"][0]
+    assert not any("login" in path for path in f.seen)  # account-looking endpoints are never called
+    valid(found)
+
+
+async def test_discovery_ignores_other_sites_and_non_product_json():
+    bundle = 'fetch("https://cdn.other.net/api/products");fetch("/api/product/list")'
+    pages = {
+        "/": (200, "text/html", SPA),
+        "/assets/app-1a2b.js": (200, "text/javascript", bundle),
+        "/api/product/list": (200, "application/json", json.dumps({"ok": True})),
+    }
+    async with fetcher(pages) as f:
+        found = await detect("https://shop.example.com/", f)
+    assert found["confidence"] == "low"
+    assert "F12" in found["hint"]
+    assert "/api/products" not in f.seen  # other.net is a different site
+
+
+async def test_discovery_is_bounded():
+    paths = "".join(f'fetch("/api/product/list{n}");' for n in range(40))
+    pages = {"/": (200, "text/html", SPA), "/assets/app-1a2b.js": (200, "text/javascript", paths)}
+    async with fetcher(pages) as f:
+        await detect("https://shop.example.com/", f)
+    assert len(f.seen) <= 1 + 6 + 8  # the page, its scripts, the candidates

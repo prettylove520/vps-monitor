@@ -53,7 +53,7 @@ src/vpswatch/
     whmcs.py          通用 WHMCS：用 cart.php?a=add&pid= 是否跳到配置页判断库存
     jsonapi.py        通用 JSON 接口：适用于 JavaScript 渲染的商店（如 ESTKme）
     html.py           通用 HTML：CSS 选择器加有货 / 缺货文字
-    detect.py         贴网址自动识别（/api/detect）：最多 2 次请求，猜出商家类型并预填参数，不保存
+    detect.py         贴网址自动识别（/api/detect）：猜出商家类型并预填参数，不保存；一般 1～2 次请求，JavaScript 页面会再读脚本找接口（最多 6 个脚本、8 个接口、40 秒）
   engine/
     diff.py           快照合并（UNKNOWN 沿用上次状态）与差异计算
     policy.py         成功、失败的下次检查时间，以及何时告警

@@ -12,6 +12,7 @@ The guess is only a starting point: the site editor still previews the settings 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections import Counter
@@ -123,14 +124,129 @@ async def _guess_page(page: Response, parts: Any, pid: str, fetcher: Fetcher) ->
     html = guess_html(page)
     if html:
         return html
+    try:
+        async with asyncio.timeout(DISCOVER_BUDGET):
+            found = await discover_api(page, fetcher)
+    except TimeoutError:
+        found = None
+    if found:
+        return found
     return result(
         "jsonapi",
         {"page_url": page.url},
         "low",
-        ["网页源代码里没有找到商品和价格，商品应该是 JavaScript 加载的"],
-        "按 F12 打开开发者工具 → Network（网络）→ Fetch/XHR，刷新页面，点开每个请求看「响应」，"
+        ["网页源代码里没有商品和价格（商品是 JavaScript 加载的），也没能从页面脚本里自动找到可读的商品接口"],
+        "常见原因：接口要 POST 请求或带登录信息，或被人机验证挡住。"
+        "可以按 F12 打开开发者工具 → Network（网络）→ Fetch/XHR，刷新页面，点开每个请求看「响应」，"
         "找到含商品名和库存的那个，把它的地址填到「接口地址」。",
     )
+
+
+# JavaScript pages: look for the data endpoint ------------------------------------------------------------
+DISCOVER_BUDGET = 40.0  # seconds for the whole search
+MAX_SCRIPTS = 6
+MAX_CANDIDATES = 8
+CANDIDATE_GAP = 0.5  # seconds between requests to the same site
+SCRIPT_SRC = re.compile(r"<script[^>]+src=[\"']([^\"']+\.js[^\"']*)[\"']", re.I)
+API_URL = re.compile(r"[\"'`](https://[A-Za-z0-9.-]+(?::443)?/[A-Za-z0-9_./~%?=&-]{2,160})[\"'`]")
+API_PATH = re.compile(
+    r"[\"'`](/(?:api|v\d|json|ajax|data|rest|public)[A-Za-z0-9_./-]{1,120})(?:\?[A-Za-z0-9_=&.-]{0,80})?[\"'`]"
+)
+BASE_URL = re.compile(
+    r"(?:baseURL|baseUrl|BASE_URL|API_URL|apiUrl|API_BASE|apiBase)[\"']?\s*[:=]\s*[\"'`](https://[A-Za-z0-9.-]+)", re.I
+)
+GOOD_WORDS = ("stock", "inventory", "product", "plan", "package", "goods", "sku", "commodity", "vps", "list", "store")
+BAD_WORDS = ("login", "logout", "auth", "token", "user", "account", "comment", "cart", "order", "pay", "admin",
+             "register", "password", "captcha", "upload", "like", "feedback", "recommend", "notice", "banner",
+             "analytics", "track", "log")  # fmt: skip
+ASSET_END = (
+    ".js",
+    ".css",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".svg",
+    ".gif",
+    ".webp",
+    ".ico",
+    ".woff",
+    ".woff2",
+    ".map",
+    ".html",
+)
+
+
+def same_site(a: str, b: str) -> bool:
+    """Same registrable-ish domain: shop.example.com and api.example.com."""
+    return a == b or a.split(".")[-2:] == b.split(".")[-2:]
+
+
+def api_score(url: str) -> int:
+    tail = urlsplit(url).path.casefold()
+    if any(bad in tail for bad in BAD_WORDS) or tail.endswith(ASSET_END) or "${" in url or ":" in tail:
+        return -1
+    return sum(word in tail for word in GOOD_WORDS)
+
+
+def api_candidates(page: Response, sources: list[str]) -> list[str]:
+    host = urlsplit(page.url).hostname or ""
+    own = urlsplit(page.url)._replace(path="", query="", fragment="").geturl()
+    text = "\n".join(sources)
+    origins = []  # a base address the scripts declare beats the page's own address for relative paths
+    for base in BASE_URL.findall(text):
+        if base not in origins and same_site(urlsplit(base).hostname or "", host):
+            origins.append(base)
+    origins.append(own)
+    found: dict[str, int] = {}
+    for url in API_URL.findall(text):
+        if same_site(urlsplit(url).hostname or "", host) and (score := api_score(url)) >= 0:
+            found.setdefault(url, score)
+    for path in API_PATH.findall(text):
+        for origin in origins:
+            url = origin + path
+            if (score := api_score(url)) >= 0:
+                found.setdefault(url, score)
+    ranked = sorted(found, key=lambda u: -found[u])  # sorted is stable: page order breaks ties
+    return [u for u in ranked if found[u] > 0][:MAX_CANDIDATES]
+
+
+async def discover_api(page: Response, fetcher: Fetcher) -> dict[str, Any] | None:
+    """Read the page's own scripts for API addresses and GET the likeliest ones until one returns a product list.
+
+    Only GET, only the same site, a handful of requests. It cannot see endpoints that need POST, a login or a
+    browser check; those fall through to the manual steps.
+    """
+    host = urlsplit(page.url).hostname or ""
+    sources = [page.text]
+    scripts = [urljoin(page.url, s) for s in SCRIPT_SRC.findall(page.text)]
+    scripts = [s for s in dict.fromkeys(scripts) if same_site(urlsplit(s).hostname or "", host)][:MAX_SCRIPTS]
+    for src in scripts:
+        try:
+            sources.append((await fetcher.get(src)).text)
+        except (FetchError, ParseError):
+            continue
+        await asyncio.sleep(CANDIDATE_GAP)
+    tried = 0
+    for url in api_candidates(page, sources):
+        tried += 1
+        try:
+            reply = await fetcher.get(url)
+            if not is_json(reply):
+                continue
+            guess = guess_json(reply)
+        except (FetchError, ParseError):
+            continue
+        finally:
+            await asyncio.sleep(CANDIDATE_GAP)
+        if guess["options"].get("stock_field") and guess["options"].get("name_field"):
+            guess["options"]["page_url"] = page.url
+            guess["reasons"] = [
+                f"商品是 JavaScript 加载的；从页面脚本里找到商品接口 {url}（试了 {tried} 个地址）",
+                *guess["reasons"],
+            ]
+            guess["hint"] = "接口是自动找的，预览核对商品名和库存是否对；不对就按 F12 手动找。"
+            return guess
+    return None
 
 
 # WHMCS ----------------------------------------------------------------------------------------------------
