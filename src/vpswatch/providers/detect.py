@@ -389,6 +389,7 @@ def guess_json(page: Response) -> dict[str, Any]:
 
 
 # plain HTML -----------------------------------------------------------------------------------------------
+SOLD_BY_LANG = {"de": "Ausverkauft", "zh": "缺货", "fr": "Rupture de stock", "es": "Agotado", "it": "Esaurito"}
 SKIP_ATTRS = {"class", "id", "style", "href", "src", "alt", "title", "role", "type", "name", "value", "target", "rel"}
 HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
 
@@ -500,8 +501,14 @@ def guess_html(page: Response) -> dict[str, Any] | None:
     if sold:
         start = lowered.index(sold)
         options["out_stock_text"] = page_text[start : start + len(sold)]
+    else:  # nothing sold out right now: guess the usual wording for the page's language, the user confirms it
+        lang = str((soup.html or soup).get("lang", "")).casefold()
+        options["out_stock_text"] = next((w for k, w in SOLD_BY_LANG.items() if lang.startswith(k)), "Out of Stock")
     reasons = [f"商品写在网页源代码里：{len(first)} 个「{item_sel}」，每个都带价格"]
     hint = "选择器是自动猜的，请预览核对商品名和价格。"
     if not sold:
-        hint += "页面上暂时没有缺货文字，请按商家写法填「缺货文字」，如 Out of Stock 或 缺货。"
+        hint += (
+            f"页面上现在没有缺货文字（可能正好有货），「缺货文字」先按页面语言填了「{options['out_stock_text']}」，"
+            "请对照商家缺货时的写法确认。"
+        )
     return result("html", options, "medium", reasons, hint)
