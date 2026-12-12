@@ -22,7 +22,7 @@ export function fieldsOf(schema, node = schema) {
 export function initial(schema, node = schema) {
   const value = {}
   for (const f of fieldsOf(schema, node)) {
-    if (f.prop.default !== undefined) value[f.name] = structuredClone(f.prop.default)
+    if (f.prop.default !== undefined) value[f.name] = JSON.parse(JSON.stringify(f.prop.default)) // defaults sit in reactive state; structuredClone rejects proxies
     else if (f.kind === 'bool') value[f.name] = false
     else if (f.kind === 'rows') value[f.name] = (f.prop.minItems || 0) > 0 ? [initial(schema, f.items)] : []
     else if (f.kind === 'lines') value[f.name] = []

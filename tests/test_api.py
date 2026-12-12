@@ -111,3 +111,12 @@ def test_merchant_account(client, services):
     assert other.status_code == 201
     r = client.put(f"/api/sites/{other.json()['id']}/account", json={"username": "a", "password": "b"})
     assert r.status_code == 400 and "不支持锁单" in r.json()["error"]
+
+
+def test_detect_needs_login_and_reports_fetch_errors(client):
+    assert client.post("/api/detect", json={"url": "https://shop.example.com/"}).status_code == 401
+    authed(client)
+    r = client.post("/api/detect", json={"url": "https://shop.example.com/"})  # the test fetcher answers 404
+    assert r.status_code == 400
+    assert "404" in r.json()["error"]
+    assert client.post("/api/detect", json={"url": "https://10.0.0.1/"}).json()["kind"] == "config"

@@ -19,7 +19,7 @@ from ..providers import Account
 from ..security import hash_password, hash_token, needs_rehash, new_token, verify_password
 from ..services import Services
 from .auth import COOKIE, SESSION_TTL, client_ip, require_user
-from .schemas import AccountIn, ChannelIn, LoginIn, OrderTestIn, PreviewIn, SiteIn, WatchIn
+from .schemas import AccountIn, ChannelIn, DetectIn, LoginIn, OrderTestIn, PreviewIn, SiteIn, WatchIn
 
 public = APIRouter()
 api = APIRouter(prefix="/api", dependencies=[Depends(require_user)])
@@ -93,6 +93,15 @@ async def preview(body: PreviewIn, request: Request) -> dict[str, Any]:
         proxy = site.proxy if site else ""
     products = await run_preview(body.provider, body.options, proxy, s.engine.fetcher_factory)
     return {"products": [p.to_dict() for p in products]}
+
+
+@api.post("/detect")
+async def detect_site(body: DetectIn, request: Request) -> dict[str, Any]:
+    """Paste a shop address, get a provider and pre-filled settings back. Nothing is saved."""
+    from ..providers.detect import detect
+
+    async with svc(request).engine.fetcher_factory(check_proxy(body.proxy)) as fetcher:
+        return await detect(body.url, fetcher)
 
 
 # sites ----------------------------------------------------------------------------------------------------
