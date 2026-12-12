@@ -5,6 +5,7 @@ import { later, loadAll, loadMeta, refreshSite, reloadHistory, state, toast } fr
 import { go, route } from './router'
 import Icon from './components/Icon.vue'
 import Modal from './components/Modal.vue'
+import ThemeSwitch from './components/ThemeSwitch.vue'
 import Login from './views/Login.vue'
 import Overview from './views/Overview.vue'
 import Sites from './views/Sites.vue'
@@ -101,7 +102,10 @@ onMounted(async () => {
         <span class="live" :class="{ on: state.live }" role="status">
           <i />{{ state.live ? '实时连接' : '重连中…' }}<span class="mono ver">v{{ state.version }}</span>
         </span>
-        <button class="btn quiet" type="button" @click="logout">退出登录</button>
+        <div class="foot-row">
+          <button class="btn quiet" type="button" @click="logout">退出登录</button>
+          <ThemeSwitch />
+        </div>
       </div>
     </aside>
     <main class="main">
@@ -110,7 +114,10 @@ onMounted(async () => {
         <span class="live" :class="{ on: state.live }">
           <i />{{ state.live ? '实时连接' : '重连中…' }}<span class="mono ver">v{{ state.version }}</span>
         </span>
-        <button class="btn quiet" type="button" @click="logout">退出登录</button>
+        <div class="foot-row">
+          <button class="btn quiet" type="button" @click="logout">退出登录</button>
+          <ThemeSwitch />
+        </div>
       </footer>
     </main>
     <Modal v-if="state.asking" :title="state.asking.title" @close="answer(false)">
@@ -206,6 +213,14 @@ onMounted(async () => {
   font-size: 11px;
   line-height: 20px;
   text-align: center;
+}
+.foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding-right: 8px;
 }
 /* phones: the sidebar becomes a tab bar, so its foot moves to the end of the page */
 .main-foot {
@@ -344,6 +359,13 @@ onMounted(async () => {
     border-top: 1px solid var(--line);
     font-size: 12px;
     color: var(--ink-2);
+  }
+  .main-foot {
+    flex-wrap: wrap;
+  }
+  .main-foot .foot-row {
+    width: auto;
+    padding-right: 0;
   }
   .main-foot .btn {
     min-height: 44px; /* finger-sized */

@@ -33,26 +33,25 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d0d0f;
-    --card: #19191c;
-    --well: #222226;
-    --well-2: #2a2a2f;
-    --ink: #f2f2f3;
-    --ink-2: #a9abb1; /* 7.4:1 on the card */
-    --ink-3: #6c6e74;
-    --line: rgba(255, 255, 255, 0.09);
-    --accent-ink: #7fdc6a;
-    --dark: #121215; /* the rack: a shade below the cards, edged by a line, never pure black */
-    --warn: #ff8a4c; /* 6.4:1 on the card */
-    --danger: #ff6b6b; /* 5.6:1 on the card */
-    --solid: #f2f2f3;
-    --on-solid: #111111;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
-    --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.5);
-    color-scheme: dark;
-  }
+/* data-theme is set by public/theme.js before first paint and by src/theme.js after */
+:root[data-theme='dark'] {
+  --bg: #0d0d0f;
+  --card: #19191c;
+  --well: #222226;
+  --well-2: #2a2a2f;
+  --ink: #f2f2f3;
+  --ink-2: #a9abb1; /* 7.4:1 on the card */
+  --ink-3: #6c6e74;
+  --line: rgba(255, 255, 255, 0.09);
+  --accent-ink: #7fdc6a;
+  --dark: #121215; /* the rack: a shade below the cards, edged by a line, never pure black */
+  --warn: #ff8a4c; /* 6.4:1 on the card */
+  --danger: #ff6b6b; /* 5.6:1 on the card */
+  --solid: #f2f2f3;
+  --on-solid: #111111;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
 }
 
 *,

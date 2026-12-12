@@ -8,11 +8,13 @@ import { refreshSite, state, toast, watchedKeys } from '../store'
 import Ring from './Ring.vue'
 
 const emit = defineEmits(['add'])
+// sample: fake sites drawn as a non-interactive preview (used by the empty overview)
+const props = defineProps({ sample: { type: Array, default: null } })
 const checking = ref(new Set())
 const ORDER = { in_stock: 0, unknown: 1, out_of_stock: 2 }
 
 const units = computed(() =>
-  state.sites.map((site, i) => {
+  (props.sample || state.sites).map((site, i) => {
     const { keys, all } = watchedKeys(site.id)
     const ports = [...site.products]
       .sort((a, b) => ORDER[a.stock] - ORDER[b.stock] || a.name.localeCompare(b.name))
@@ -50,9 +52,15 @@ async function check(site) {
 </script>
 
 <template>
-  <section class="rack" aria-labelledby="rack-title">
+  <section
+    class="rack"
+    :class="{ sample }"
+    :aria-labelledby="sample ? undefined : 'rack-title'"
+    :aria-hidden="sample ? 'true' : undefined"
+    :inert="sample ? true : undefined"
+  >
     <header class="rack-head">
-      <h2 id="rack-title" class="tag">机柜 · {{ units.length }} 台设备</h2>
+      <h2 :id="sample ? undefined : 'rack-title'" class="tag">{{ sample ? '示例机柜' : '机柜' }} · {{ units.length }} 台设备</h2>
       <span class="tag">{{ lit }} / {{ total }} 端口亮灯</span>
     </header>
 
@@ -130,15 +138,13 @@ async function check(site) {
 .rack .tag {
   color: var(--on-dark-2);
 }
-@media (prefers-color-scheme: dark) {
+:global(html[data-theme='dark']) .rack {
   /* on a dark page the rack is a recessed panel, not a black hole: one shade below the cards, edged */
-  .rack {
-    --rail: #1d1d21;
-    --port: #25252a;
-    box-shadow:
-      var(--shadow),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  }
+  --rail: #1d1d21;
+  --port: #25252a;
+  box-shadow:
+    var(--shadow),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 .rack-head,
 .legend {
