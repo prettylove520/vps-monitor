@@ -17,6 +17,28 @@ const troubled = computed(() => state.sites.filter((s) => s.enabled && ['error',
 const silent = computed(() => !state.channels.some((c) => c.enabled))
 const unwatched = computed(() => state.sites.length && !state.watches.some((w) => w.enabled))
 
+// A faded example rack under the start card, so an empty dashboard still shows what it is for.
+const SAMPLE = computed(() => {
+  const t = state.now
+  const site = (id, name, url, interval, products, extra = {}) => ({
+    id, name, interval, enabled: true, status: 'ok', options: { base_url: url },
+    last_check: t - interval / 3, next_check: t + (interval * 2) / 3, products, ...extra,
+  })
+  const p = (key, name, stock, amount, quantity = 0) => ({ key, name, stock, quantity, prices: [{ amount, currency: 'CNY' }] })
+  return [
+    site(-1, '香港 CN2', 'https://hk.example.com', 60, [
+      p('a', 'HK Lite 1C1G', 'in_stock', '29.00', 3),
+      p('b', 'HK Pro 2C2G', 'out_of_stock', '59.00'),
+    ]),
+    site(-2, '洛杉矶 9929', 'https://lax.example.com', 30, [
+      p('c', 'LAX Mini', 'in_stock', '19.00', 12),
+      p('d', 'LAX Std 2C2G', 'out_of_stock', '45.00'),
+      p('e', 'LAX Max 4C8G', 'unknown', '99.00'),
+    ]),
+    site(-3, '东京 IIJ', 'https://tyo.example.com', 300, [p('f', 'TYO Basic', 'out_of_stock', '35.00')], { enabled: false }),
+  ]
+})
+
 const steps = computed(() => [
   { title: '添加一个商店', text: '填商家系统和地址，先预览能读到哪些商品，再保存。', done: state.sites.length > 0 },
   { title: '设一条关注规则', text: '选商品、价格上限；只在「没货 → 有货」时提醒一次。', done: state.watches.length > 0, href: '#/watches' },
@@ -48,6 +70,10 @@ const steps = computed(() => [
             </div>
           </li>
         </ol>
+      </section>
+      <section class="preview" aria-hidden="true">
+        <p class="tag">预览 · 加上站点后，总览会是这样（示例数据）</p>
+        <Rack :sample="SAMPLE" />
       </section>
     </template>
 
@@ -127,6 +153,17 @@ const steps = computed(() => [
   max-width: 1120px;
   margin: clamp(0px, 6vh, 64px) auto 0;
   padding: 48px;
+}
+.preview {
+  max-width: 1120px;
+  margin: 32px auto 0;
+  pointer-events: none;
+  /* fades out downwards: a glimpse, not a second dashboard */
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent);
+}
+.preview > .tag {
+  margin: 0 0 12px 8px;
 }
 .intro {
   display: grid;

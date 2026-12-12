@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { CHANGE, EVENT_KIND, ORDER, OUTBOX, datetime, price } from '../format'
 import { siteOf, state } from '../store'
+import EmptyState from '../components/EmptyState.vue'
 
 const TABS = [
   { id: 'stock', label: '库存变化' },
@@ -12,12 +13,46 @@ const TABS = [
 ]
 const tab = ref('stock')
 const siteId = ref(0)
-const orders = ref([])
+const orders = ref(null) // null until loaded, so the empty state does not flash
 const logs = ref([])
 
 const stock = computed(() => state.events.filter((e) => !siteId.value || e.site_id === siteId.value))
 const productName = (o) =>
   siteOf(o.site_id)?.products.find((p) => p.key === o.product_key)?.name || o.product_key
+const EMPTY = {
+  stock: {
+    title: '还没有库存变化',
+    text: '站点每次检查后，商品从缺货变有货（补货）、从有货变缺货（售罄），都会按时间记在这里。',
+    rows: [
+      ['补货', 'HK Lite 1C1G', '29.00 CNY', '12/11 23:33', true],
+      ['售罄', 'LAX Std 2C2G', '45.00 CNY', '12/11 21:02', false],
+      ['补货', 'LAX Std 2C2G', '45.00 CNY', '12/10 09:47', true],
+    ],
+  },
+  outbox: {
+    title: '还没有发送过通知',
+    text: '关注规则命中后，每个启用的渠道各投递一次；失败会自动重试，每次结果都在这里。',
+    rows: [
+      ['已发送', 'HK Lite 1C1G 补货', 'Telegram', '12/11 23:33', true],
+      ['已发送', 'HK Lite 1C1G 补货', 'Bark', '12/11 23:33', true],
+      ['重试中', 'LAX Std 2C2G 补货', 'Webhook', '12/10 09:47', false],
+    ],
+  },
+  orders: {
+    title: '还没有锁单记录',
+    text: '在关注规则里打开「自动锁单」后，补货时会自动下单占住机器，但永远不会替你付款。',
+    rows: [
+      ['已锁单', 'HK Lite 1C1G', '待付款', '12/11 23:33', true],
+      ['失败', 'LAX Std 2C2G', '已售罄', '12/10 09:47', false],
+    ],
+  },
+}
+const empty = computed(() => {
+  if (tab.value === 'stock') return !stock.value.length
+  if (tab.value === 'outbox') return !state.outbox.length
+  if (tab.value === 'orders') return orders.value !== null && !orders.value.length
+  return false
+})
 const channelName = (id) => state.channels.find((c) => c.id === id)?.name || '已删除渠道'
 
 async function load() {
@@ -58,9 +93,20 @@ watch([tab, siteId], load)
       </button>
     </div>
 
-    <section class="card" role="tabpanel">
+    <EmptyState v-if="empty" role="tabpanel" :title="EMPTY[tab].title" :text="EMPTY[tab].text">
+      <template #art>
+        <div v-for="r in EMPTY[tab].rows" :key="r.join()" class="mock">
+          <div class="mock-line">
+            <i class="mock-dot" :class="{ on: r[4] }" /><span class="label">{{ r[0] }}</span><b class="grow">{{ r[1] }}</b>
+            <span class="mono label">{{ r[2] }}</span>
+          </div>
+          <div class="mock-line mono label"><span class="grow" />{{ r[3] }}</div>
+        </div>
+      </template>
+    </EmptyState>
+
+    <section v-else class="card" role="tabpanel">
       <ul v-if="tab === 'stock'" class="rows">
-        <li v-if="!stock.length" class="muted">暂无记录。</li>
         <li v-for="e in stock" :key="e.id" class="row">
           <span class="kind" :class="e.kind">{{ CHANGE[e.kind] }}</span>
           <div class="grow">
@@ -73,7 +119,6 @@ watch([tab, siteId], load)
       </ul>
 
       <ul v-else-if="tab === 'outbox'" class="rows">
-        <li v-if="!state.outbox.length" class="muted">还没有发送过通知。</li>
         <li v-for="o in state.outbox" :key="o.id" class="row">
           <span class="state kind" :class="{ ok: o.status === 'sent', error: o.status === 'failed' }">{{ OUTBOX[o.status] }}</span>
           <div class="grow">
@@ -88,7 +133,6 @@ watch([tab, siteId], load)
       </ul>
 
       <ul v-else-if="tab === 'orders'" class="rows">
-        <li v-if="!orders.length" class="muted">还没有锁单记录。</li>
         <li v-for="o in orders" :key="o.id" class="row">
           <span class="state kind" :class="{ ok: o.status === 'locked', error: o.status === 'failed' }">{{ ORDER[o.status] }}</span>
           <div class="grow">

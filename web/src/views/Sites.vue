@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { api } from '../api'
 import { STATUS, ago, datetime, siteHost, until } from '../format'
 import { providerOf, refreshSite, state, toast } from '../store'
+import EmptyState from '../components/EmptyState.vue'
 import Icon from '../components/Icon.vue'
 import Ring from '../components/Ring.vue'
 import Toggle from '../components/Toggle.vue'
@@ -53,10 +54,31 @@ const inStock = (site) => site.products.filter((p) => p.stock === 'in_stock').le
       <button class="btn primary" type="button" @click="editing = {}"><Icon name="plus" :size="16" />添加站点</button>
     </header>
 
-    <div v-if="!state.sites.length" class="card empty">
-      <h2>还没有站点</h2>
-      <p class="muted">支持 WHMCS 商家、JSON 接口和通用网页规则。保存前会先读一次，确认能读到商品。</p>
-    </div>
+    <EmptyState
+      v-if="!state.sites.length"
+      title="还没有站点"
+      text="一个站点就是一家商店。填好地址后会先试读一次，确认能读到商品才保存；之后按间隔自动检查整站库存。"
+      :points="[
+        { title: 'WHMCS 商家', text: '大多数 VPS 商家用的系统，填商店首页地址即可。' },
+        { title: 'JSON 接口', text: '商家提供库存接口时用它，最快也最稳。' },
+        { title: '通用网页规则', text: '其他网站：用 CSS 选择器指出商品名、价格和库存。' },
+      ]"
+    >
+      <template #art>
+        <div class="mock">
+          <div class="mock-line"><b class="grow">香港 CN2</b><i class="mock-dot on" /><span class="label">正常</span></div>
+          <div class="mock-line mono label"><span class="grow">WHMCS 商家 · 每 60S</span><span>有货 2 / 5</span></div>
+        </div>
+        <div class="mock">
+          <div class="mock-line"><b class="grow">洛杉矶 9929</b><i class="mock-dot on" /><span class="label">正常</span></div>
+          <div class="mock-line mono label"><span class="grow">JSON 接口 · 每 30S</span><span>有货 0 / 3</span></div>
+        </div>
+        <div class="mock">
+          <div class="mock-line"><b class="grow">东京 IIJ</b><i class="mock-dot" /><span class="label">已暂停</span></div>
+          <div class="mock-line mono label"><span class="grow">通用网页 · 每 300S</span><span>有货 1 / 4</span></div>
+        </div>
+      </template>
+    </EmptyState>
 
     <div class="grid">
       <article v-for="s in state.sites" :key="s.id" class="card site" :class="{ paused: !s.enabled }">
