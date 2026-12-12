@@ -1,0 +1,273 @@
+"""Guess which provider fits a shop from one pasted address, and pre-fill its settings.
+
+At most two requests: the page itself, and for a WHMCS shop its cart.php (to list product groups).
+The guess is only a starting point: the site editor still previews the settings before saving.
+
+  WHMCS      the address or the page shows WHMCS (cart.php, clientarea.php, rp=/store, "Powered by WHMCS",
+             order links cart.php?a=add&pid=N) -> base address + product groups or pids found on the pages
+  JSON       the address answers JSON -> the first list of objects and the fields that look like id/name/stock/price
+  HTML       products and prices are in the page source -> repeated product-card selector, name, price, sold-out text
+  otherwise  the page is drawn by JavaScript -> JSON, with the steps to find its endpoint in the browser
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from typing import Any
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+
+from bs4 import BeautifulSoup, Tag
+from httpx import Headers
+
+from ..errors import FetchError, ParseError
+from ..fetch import Fetcher, Response, check_url
+from .util import visible_soup
+from .whmcs import ADD_LINK, MAX_PIDS, OUT_OF_STOCK, group_products
+
+WHMCS_PATHS = ("cart.php", "clientarea.php", "submitticket.php", "knowledgebase.php", "announcements.php")
+WHMCS_MARKERS = ("powered by whmcs", "whmcs", "templates/orderforms", "rp=/store", "rp=/login", "clientarea.php")
+GROUP_LINK = re.compile(r"cart\.php\?(?:[^\"'#]*?&(?:amp;)?)?gid=(\d+)")
+PRICE = re.compile(
+    r"(?:[$€£¥￥]|\b(?:USD|EUR|CNY|RMB|HKD|GBP|JPY)\b)\s?\d|\d+(?:[.,]\d{1,2})?\s?(?:元|USD|EUR|CNY|HKD)"
+)
+CURRENCY = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "CNY", "￥": "CNY", "元": "CNY"}
+NAME_KEYS = ("name", "title", "product_name", "productName", "label")
+KEY_KEYS = ("id", "pid", "key", "sku", "slug", "code", "product_id", "productId")
+STOCK_KEYS = ("stock", "qty", "quantity", "inventory", "available", "in_stock", "inStock", "stock_num", "remain",
+              "remaining", "stock_count", "stockCount", "available_count")  # fmt: skip
+PRICE_KEYS = ("price", "amount", "monthly", "price_monthly", "cost", "fee")
+
+
+def result(provider: str, options: dict[str, Any], confidence: str, reasons: list[str], hint: str = "") -> dict:
+    return {"provider": provider, "options": options, "confidence": confidence, "reasons": reasons, "hint": hint}
+
+
+async def detect(url: str, fetcher: Fetcher) -> dict[str, Any]:
+    out = await _detect(url, fetcher)
+    out["name"] = (urlsplit(url).hostname or "").removeprefix("www.")[:60]
+    return out
+
+
+async def _detect(url: str, fetcher: Fetcher) -> dict[str, Any]:
+    parts = check_url(url)
+    pid = parse_qs(parts.query).get("pid", [""])[0]
+    try:
+        page = await fetcher.get(url)
+    except (FetchError, ParseError) as error:
+        if not whmcs_signs(parts.path, parts.query, url, ""):
+            raise
+        # the address alone says WHMCS: fill in what it tells, the preview will show whether the shop can be read
+        base = whmcs_base(Response(url, 0, Headers(), ""))
+        options = {"base_url": base, "products": [{"pid": int(pid), "name": ""}] if pid.isdigit() else [], "groups": []}
+        gid = parse_qs(parts.query).get("gid", [""])[0]
+        if gid.isdigit():
+            options["groups"] = [int(gid)]
+        reasons = ["网址是 WHMCS 的页面", f"但这次没打开页面：{error}"]
+        hint = "网站拦了服务器或暂时打不开：可以在下面填出口代理再预览。" + (
+            "" if pid.isdigit() or gid.isdigit() else "还需要填商品 pid 或商品组 gid。"
+        )
+        return result("whmcs", options, "medium", reasons, hint)
+    if is_json(page):
+        return guess_json(page)
+    lowered = page.text.casefold()
+    whmcs_reasons = whmcs_signs(parts.path, parts.query, page.url, lowered)
+    if whmcs_reasons:
+        return await guess_whmcs(page, fetcher, whmcs_reasons, int(pid) if pid.isdigit() else 0)
+    html = guess_html(page)
+    if html:
+        return html
+    return result(
+        "jsonapi",
+        {"page_url": page.url},
+        "low",
+        ["网页源代码里没有找到商品和价格，商品应该是 JavaScript 加载的"],
+        "按 F12 打开开发者工具 → Network（网络）→ Fetch/XHR，刷新页面，点开每个请求看「响应」，"
+        "找到含商品名和库存的那个，把它的地址填到「接口地址」。",
+    )
+
+
+# WHMCS ----------------------------------------------------------------------------------------------------
+def whmcs_signs(path: str, query: str, final_url: str, lowered: str) -> list[str]:
+    reasons = []
+    last = path.rsplit("/", 1)[-1].casefold()
+    if last in WHMCS_PATHS or "rp=/store" in query or "rp=/store" in final_url:
+        reasons.append("网址是 WHMCS 的页面（cart.php / clientarea.php / rp=/store）")
+    if "powered by whmcs" in lowered or 'content="whmcs' in lowered:
+        reasons.append("页面写着 Powered by WHMCS")
+    if ADD_LINK.search(lowered):
+        reasons.append("页面里有 WHMCS 的下单链接 cart.php?a=add&pid=")
+    elif not reasons and sum(m in lowered for m in WHMCS_MARKERS) >= 2:
+        reasons.append("页面里有 WHMCS 模板的特征")
+    return reasons
+
+
+def whmcs_base(page: Response) -> str:
+    """Directory holding cart.php: from the address itself, else from the first cart.php link on the page."""
+    parts = urlsplit(page.url)
+    last = parts.path.rsplit("/", 1)[-1]
+    if last.casefold() in WHMCS_PATHS or last.casefold() == "index.php":
+        return urlunsplit(("https", parts.netloc, parts.path[: -len(last)] or "/", "", ""))
+    soup = BeautifulSoup(page.text, "html.parser")
+    for link in soup.find_all("a", href=True):
+        href = link["href"]
+        if "cart.php" in href or "clientarea.php" in href:
+            target = urlsplit(urljoin(page.url, href))
+            if target.hostname == parts.hostname:
+                path = target.path.rsplit("/", 1)[0] + "/"
+                return urlunsplit(("https", target.netloc, path, "", ""))
+    return urlunsplit(("https", parts.netloc, "/", "", ""))
+
+
+def found_groups(text: str) -> list[int]:
+    return list(dict.fromkeys(int(g) for g in GROUP_LINK.findall(text.replace("&amp;", "&"))))[:10]
+
+
+async def guess_whmcs(page: Response, fetcher: Fetcher, reasons: list[str], pid: int = 0) -> dict[str, Any]:
+    base = whmcs_base(page)
+    notes = list(reasons)
+    if pid:  # an order link was pasted: watch exactly that product
+        options = {"base_url": base, "products": [{"pid": pid, "name": ""}], "groups": []}
+        notes.append(f"网址是下单链接，监控商品 pid {pid}")
+        return result("whmcs", options, "high", notes, "想多监控几款，在下面继续加 pid 或商品组。")
+    query = parse_qs(urlsplit(page.url).query)
+    groups = [int(g) for g in query.get("gid", []) if g.isdigit()][:1] or found_groups(page.text)
+    items = group_products(page.text)
+    if not groups and not items:
+        try:  # the store front lists the groups
+            cart = await fetcher.get(urljoin(base, "cart.php"))
+        except (FetchError, ParseError):
+            cart = None
+        if cart is not None:
+            groups = found_groups(cart.text)
+            items = group_products(cart.text)
+    options: dict[str, Any] = {"base_url": base, "products": [], "groups": []}
+    if groups:
+        options["groups"] = groups
+        notes.append(f"找到 {len(groups)} 个商品组，检查时会自动列出组里的全部商品")
+        hint = "可以删掉不想监控的商品组，或改成只填几个 pid。"
+    elif items:
+        options["products"] = [{"pid": pid, "name": name} for pid, name in items[:MAX_PIDS]]
+        notes.append(f"找到 {len(items)} 个下单链接")
+        hint = "只留下想监控的商品即可。"
+    else:
+        # a WHMCS mention without a reachable store (a WHMCS customer's landing page, or WHMCS's own site)
+        notes.append("但没找到商品组或下单链接")
+        hint = (
+            "打开商家的购买页，把「立即订购」链接 cart.php?a=add&pid= 后面的数字填进来；"
+            "或者把购买页网址贴进来重新识别。"
+        )
+        return result("whmcs", options, "low", notes, hint)
+    return result("whmcs", options, "high", notes, hint)
+
+
+# JSON -----------------------------------------------------------------------------------------------------
+def is_json(page: Response) -> bool:
+    if "json" in page.headers.get("content-type", ""):
+        return True
+    return page.text.lstrip()[:1] in ("{", "[") and "<html" not in page.text[:500].casefold()
+
+
+def find_list(data: Any, path: str = "", depth: int = 0) -> tuple[str, list[dict[str, Any]]] | None:
+    if isinstance(data, list) and data and all(isinstance(x, dict) for x in data[:5]):
+        return path, data
+    if isinstance(data, dict) and depth < 4:
+        for key, value in data.items():
+            found = find_list(value, f"{path}.{key}" if path else str(key), depth + 1)
+            if found:
+                return found
+    return None
+
+
+def pick(item: dict[str, Any], names: tuple[str, ...], kinds: tuple[type, ...]) -> str:
+    lowered = {k.casefold(): k for k in item}
+    for name in names:
+        key = lowered.get(name.casefold())
+        if key is not None and isinstance(item[key], kinds):
+            return key
+    return ""
+
+
+def guess_json(page: Response) -> dict[str, Any]:
+    try:
+        data = json.loads(page.text)
+    except ValueError:
+        raise ParseError("网址返回的内容像 JSON，但解析失败") from None
+    found = find_list(data)
+    if not found:
+        return result("jsonapi", {"url": page.url}, "low", ["网址返回的是 JSON，但没找到商品列表"],
+                      "在 JSON 里找到商品数组的位置，填进「商品列表路径」，如 data.items。")  # fmt: skip
+    path, items = found
+    sample = items[0]
+    options: dict[str, Any] = {"url": page.url, "items_path": path}
+    fields = {
+        "key_field": pick(sample, KEY_KEYS, (int, str)),
+        "name_field": pick(sample, NAME_KEYS, (str,)),
+        "stock_field": pick(sample, STOCK_KEYS, (int, float, bool, str)),
+        "price_field": pick(sample, PRICE_KEYS, (int, float, str)),
+    }
+    options.update({k: v for k, v in fields.items() if v})
+    missing = [label for k, label in (("name_field", "名称"), ("stock_field", "库存")) if not fields[k]]
+    reasons = [f"网址返回 JSON，商品列表在{f' {path}' if path else '最外层'}，共 {len(items)} 项"]
+    hint = f"没认出{'、'.join(missing)}字段，请对照接口内容填写。" if missing else "预览核对一下字段是否正确。"
+    return result("jsonapi", options, "medium" if missing else "high", reasons, hint)
+
+
+# plain HTML -----------------------------------------------------------------------------------------------
+def selector(tag: Tag) -> str:
+    classes = [c for c in tag.get("class", []) if re.fullmatch(r"[A-Za-z_][\w-]*", c)]
+    return f"{tag.name}.{classes[0]}" if classes else ""
+
+
+def name_of(card: Tag) -> Tag | None:
+    """The element inside a card that names the product: a heading, else a name/title class, else bold text."""
+    return (
+        card.find(["h1", "h2", "h3", "h4", "h5", "h6"])
+        or card.find(class_=re.compile(r"name|title", re.I))
+        or card.find(["strong", "b"])
+    )
+
+
+def guess_html(page: Response) -> dict[str, Any] | None:
+    """Find a class that repeats on several elements which each hold a price: that is the product card."""
+    soup = visible_soup(page.text)
+    counts: Counter[str] = Counter()
+    for tag in soup.find_all(class_=True):
+        sel = selector(tag)
+        text = tag.get_text(" ", strip=True)
+        if sel and len(text) < 1500 and PRICE.search(text) and name_of(tag) is not None:
+            counts[sel] += 1
+    cards = [(sel, n) for sel, n in counts.items() if 2 <= n <= 200]
+    if not cards:
+        return None
+
+    # the innermost repeated element that still holds a name and a price: fewest characters per card
+    def size(sel: str) -> int:
+        return sum(len(t.get_text(strip=True)) for t in soup.select(sel)) // max(1, len(soup.select(sel)))
+
+    item_sel = min(cards, key=lambda c: (-min(c[1], 50), size(c[0])))[0]
+    first = soup.select(item_sel)
+    card = first[0]
+    name_tag = name_of(card)
+    price_tag = card.find(class_=re.compile(r"price|amount|cost", re.I))
+    options: dict[str, Any] = {"url": page.url, "item_selector": item_sel}
+    if name_tag is not None:
+        options["name_selector"] = selector(name_tag) or name_tag.name
+    if price_tag is not None and selector(price_tag):
+        options["price_selector"] = selector(price_tag)
+    text = soup.get_text(" ", strip=True)
+    for symbol, code in CURRENCY.items():
+        if symbol in text:
+            options["currency"] = code
+            break
+    lowered = text.casefold()
+    sold = next((w for w in OUT_OF_STOCK if w in lowered), "")
+    if sold:
+        start = lowered.index(sold)
+        options["out_stock_text"] = text[start : start + len(sold)]
+    reasons = [f"商品写在网页源代码里：{len(first)} 个「{item_sel}」，每个都带价格"]
+    hint = "选择器是自动猜的，请预览核对商品名和价格。"
+    if not sold:
+        hint += "页面上暂时没有缺货文字，请按商家写法填「缺货文字」，如 Out of Stock 或 缺货。"
+    return result("html", options, "medium", reasons, hint)

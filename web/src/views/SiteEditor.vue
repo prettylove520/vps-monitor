@@ -20,7 +20,7 @@ const form = reactive({
   proxy: '',
   clearProxy: false,
   enabled: props.site?.enabled ?? true,
-  options: props.site ? structuredClone(props.site.options) : {},
+  options: props.site ? JSON.parse(JSON.stringify(props.site.options)) : {},
 })
 const preview = ref(null) // { signature, products }
 const picked = ref(new Set())
@@ -33,7 +33,33 @@ function choose(p) {
   kind.value = p.kind
   form.options = initial(p.schema)
   preview.value = null
+  detected.value = null
 }
+
+// Paste an address, let the server guess the system and fill the form; a confident guess is previewed at once.
+const address = ref('')
+const detected = ref(null) // { provider, confidence, reasons, hint }
+async function detect() {
+  busy.value = 'detect'
+  error.value = ''
+  try {
+    const r = await api('/detect', { method: 'POST', body: { url: address.value.trim() } })
+    const meta = providerOf(r.provider)
+    if (!meta) throw new Error('识别结果不是可用的系统，请手动选择')
+    kind.value = r.provider
+    form.options = { ...initial(meta.schema), ...r.options }
+    if (!form.name.trim()) form.name = r.name || ''
+    preview.value = null
+    detected.value = r
+    busy.value = ''
+    if (r.confidence === 'high') await runPreview()
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = ''
+  }
+}
+const CONFIDENCE = { high: '很可能是', medium: '可能是', low: '猜测是' }
 
 const keepProxy = computed(() => editing && props.site.has_proxy && !form.proxy && !form.clearProxy)
 const request = computed(() => ({
@@ -102,7 +128,30 @@ async function save() {
 <template>
   <Modal :title="editing ? `编辑：${site.name}` : '添加站点'" wide @close="emit('close')">
     <div v-if="!kind" class="choices">
-      <p class="muted">商家用的是哪种系统？</p>
+      <form class="detect" @submit.prevent="detect">
+        <div class="field">
+          <label for="detect-url">贴商店网址，自动识别</label>
+          <span class="detect-row">
+            <input
+              id="detect-url"
+              v-model="address"
+              class="input"
+              type="url"
+              required
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://商家网址/  或者购买页、下单链接"
+            />
+            <button class="btn primary" type="submit" :disabled="!!busy || !address.trim()">
+              <span v-if="busy === 'detect'" class="spin" />{{ busy === 'detect' ? '识别中' : '识别' }}
+            </button>
+          </span>
+          <small>会打开这个网址看一眼：认出系统后自动填好设置并预览，不会保存任何东西。</small>
+        </div>
+        <p v-if="error" class="error-box" role="alert">{{ error }}</p>
+      </form>
+      <p class="muted or">或者自己选商家用的系统：</p>
       <button v-for="p in choices" :key="p.kind" type="button" class="choice" @click="choose(p)">
         <b>{{ p.label }}</b>
         <span class="muted">{{ p.description }}</span>
@@ -128,10 +177,18 @@ async function save() {
         </label>
       </div>
 
+      <div v-if="detected" class="detected" role="status">
+        <p>
+          <b>{{ CONFIDENCE[detected.confidence] }}「{{ provider?.label }}」</b>
+          <span class="muted"> · {{ detected.reasons.join('；') }}</span>
+        </p>
+        <p v-if="detected.hint" class="muted">{{ detected.hint }}</p>
+      </div>
+
       <div class="well section">
         <div class="section-head">
           <h3>{{ provider?.label }}</h3>
-          <button v-if="!editing" type="button" class="btn" @click="kind = ''">换一种</button>
+          <button v-if="!editing" type="button" class="btn" @click="(kind = ''), (detected = null)">换一种</button>
         </div>
         <SchemaForm v-if="provider" :schema="provider.schema" :model="form.options" />
       </div>
@@ -195,6 +252,35 @@ async function save() {
 .choices {
   display: grid;
   gap: 10px;
+}
+.detect {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 18px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.detect-row {
+  display: flex;
+  gap: 10px;
+}
+.detect-row .input {
+  flex: 1;
+  min-width: 0;
+}
+.or {
+  margin: 4px 0 0;
+}
+.detected {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border-left: 3px solid var(--ink);
+  border-radius: 0 var(--radius-ctl) var(--radius-ctl) 0;
+  background: var(--well);
+}
+.detected p {
+  margin: 0;
 }
 .choice {
   display: grid;

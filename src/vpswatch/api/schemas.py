@@ -21,6 +21,11 @@ class PreviewIn(Body):
     site_id: int | None = Field(default=None, description="代理留空时沿用该站点已保存的代理")
 
 
+class DetectIn(Body):
+    url: str = Field(min_length=1, max_length=2000)
+    proxy: str = Field(default="", max_length=500)
+
+
 class SiteIn(Body):
     name: str = Field(min_length=1, max_length=60)
     provider: str = Field(max_length=40)
