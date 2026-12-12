@@ -32,7 +32,6 @@ watch([tab, siteId], load)
   <div>
     <header class="page-head">
       <div>
-        <span class="tag">记录</span>
         <h1>记录</h1>
         <p class="muted">库存变化、通知投递、锁单结果和运行日志。</p>
       </div>

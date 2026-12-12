@@ -117,6 +117,8 @@ async function check(site) {
 .rack {
   --rail: #1b1b1e;
   --port: #202024;
+  display: flex;
+  flex-direction: column;
   padding: 16px;
   border-radius: var(--radius-card);
   background: var(--dark);
@@ -127,6 +129,16 @@ async function check(site) {
 }
 .rack .tag {
   color: var(--on-dark-2);
+}
+@media (prefers-color-scheme: dark) {
+  /* on a dark page the rack is a recessed panel, not a black hole: one shade below the cards, edged */
+  .rack {
+    --rail: #1d1d21;
+    --port: #25252a;
+    box-shadow:
+      var(--shadow),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
 }
 .rack-head,
 .legend {
@@ -329,6 +341,7 @@ async function check(site) {
 .legend {
   justify-content: flex-start;
   gap: 20px;
+  margin-top: auto; /* sits at the bottom when the rack is stretched beside a taller board */
   padding: 14px 8px 2px;
 }
 .legend span {

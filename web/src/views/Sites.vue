@@ -47,8 +47,7 @@ const inStock = (site) => site.products.filter((p) => p.stock === 'in_stock').le
   <div>
     <header class="page-head">
       <div>
-        <span class="tag">站点 · {{ state.sites.length }}</span>
-        <h1>站点</h1>
+        <h1>站点<span v-if="state.sites.length" class="count">{{ state.sites.length }}</span></h1>
         <p class="muted">每个站点一次读完整站商品。圆环走满就开始下一次检查。</p>
       </div>
       <button class="btn primary" type="button" @click="editing = {}"><Icon name="plus" :size="16" />添加站点</button>

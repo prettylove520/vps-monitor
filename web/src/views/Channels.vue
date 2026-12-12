@@ -98,8 +98,7 @@ async function remove(c) {
   <div>
     <header class="page-head">
       <div>
-        <span class="tag">通知 · {{ state.channels.length }}</span>
-        <h1>通知渠道</h1>
+        <h1>通知渠道<span v-if="state.channels.length" class="count">{{ state.channels.length }}</span></h1>
         <p class="muted">密钥加密保存，页面不再显示。发送失败会自动重试；补货消息 30 分钟内没送达就放弃，免得过时。</p>
       </div>
       <div class="actions">
