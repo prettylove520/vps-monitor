@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sys
+from typing import Any
 
 from . import __version__
 from .config import Settings
@@ -82,9 +83,24 @@ def main(argv: list[str] | None = None) -> int:
 
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         app = create_app(Services.build(settings))
-        # proxy_headers off: the app reads X-Forwarded-For itself, and only from trusted proxies.
-        uvicorn.run(app, host=settings.host, port=settings.port, proxy_headers=False, access_log=False)
+        uvicorn.Server(server_config(app, settings.host, settings.port)).run()
     return 0
+
+
+def server_config(app: Any, host: str, port: int) -> Any:
+    import uvicorn
+
+    return uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        # proxy_headers off: the app reads X-Forwarded-For itself, and only from trusted proxies.
+        proxy_headers=False,
+        access_log=False,
+        # Open pages hold /api/stream (server-sent events) for hours and never close it themselves. Without a limit
+        # uvicorn waits for them forever and systemd has to SIGKILL the service after 90 s on every restart.
+        timeout_graceful_shutdown=5,
+    )
 
 
 if __name__ == "__main__":
